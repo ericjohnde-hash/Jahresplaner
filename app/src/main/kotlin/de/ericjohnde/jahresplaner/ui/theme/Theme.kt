@@ -24,6 +24,9 @@ data class DayPalette(
     val muted: Color,
     val today: Color,
     val deMarker: Color,
+    val school: Color,
+    val bank: Color,
+    val purchase: Color,
 )
 
 private val Paper = Color(0xFFF3EEE4)
@@ -46,6 +49,9 @@ private val LightDays = DayPalette(
     muted = Color(0xFF6E655C),
     today = Moss,
     deMarker = Moss,
+    school = Color(0xFF3D5A80),
+    bank = Color(0xFFE4D2A0),
+    purchase = Color(0xFFDDD4F0),
 )
 
 private val DarkDays = DayPalette(
@@ -63,6 +69,9 @@ private val DarkDays = DayPalette(
     muted = Color(0xFFB7AFA4),
     today = Color(0xFFE7C27A),
     deMarker = Color(0xFFE7C27A),
+    school = Color(0xFF9BB4D4),
+    bank = Color(0xFF5C4A28),
+    purchase = Color(0xFF3C3454),
 )
 
 val LocalDayPalette = staticCompositionLocalOf { LightDays }

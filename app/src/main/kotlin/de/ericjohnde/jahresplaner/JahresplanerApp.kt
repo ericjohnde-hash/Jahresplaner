@@ -7,7 +7,9 @@ import de.ericjohnde.jahresplaner.data.SettingsRepository
 
 class JahresplanerApp : Application() {
     val database: AppDatabase by lazy {
-        Room.databaseBuilder(this, AppDatabase::class.java, "jahresplaner.db").build()
+        Room.databaseBuilder(this, AppDatabase::class.java, "jahresplaner.db")
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
     }
 
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }

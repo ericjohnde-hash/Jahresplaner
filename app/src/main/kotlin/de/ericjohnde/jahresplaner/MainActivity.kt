@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
+import de.ericjohnde.jahresplaner.ui.BridgesScreen
 import de.ericjohnde.jahresplaner.ui.SettingsScreen
 import de.ericjohnde.jahresplaner.ui.YearRoute
 import de.ericjohnde.jahresplaner.ui.YearViewModel
@@ -23,20 +24,44 @@ class MainActivity : ComponentActivity() {
         setContent {
             JahresplanerTheme {
                 val viewModel: YearViewModel = viewModel()
-                var showSettings by rememberSaveable { mutableStateOf(false) }
-                if (showSettings) {
-                    val state by viewModel.ui.collectAsStateWithLifecycle()
-                    BackHandler { showSettings = false }
-                    SettingsScreen(
-                        state = state,
-                        onBack = { showSettings = false },
-                        onState = viewModel::setState,
-                        onPartTime = viewModel::setPartTimeOff,
-                        onEntitlement = viewModel::setEntitlement,
-                        onCarryover = viewModel::setCarryover,
+                var page by rememberSaveable { mutableStateOf("year") }
+                val state by viewModel.ui.collectAsStateWithLifecycle()
+                when (page) {
+                    "settings" -> {
+                        BackHandler { page = "year" }
+                        SettingsScreen(
+                            state = state,
+                            onBack = { page = "year" },
+                            onState = viewModel::setState,
+                            onPartTime = viewModel::setPartTimeOff,
+                            onEntitlement = viewModel::setEntitlement,
+                            onCarryover = viewModel::setCarryover,
+                            onFlexHours = viewModel::setFlexHours,
+                            onFlexHoursPerDay = viewModel::setFlexHoursPerDay,
+                            onOutsideLimit = viewModel::setOutsideDayLimit,
+                            onSchoolInLuxembourg = viewModel::setSchoolInLuxembourg,
+                            onBankHolidays = viewModel::setBankHolidays,
+                            onBridgeFreeDays = viewModel::setBridgeFreeDays,
+                            onPurchaseStart = viewModel::setPurchaseStart,
+                            onPurchaseDays = viewModel::setPurchaseDays,
+                        )
+                    }
+                    "bridges" -> {
+                        BackHandler { page = "year" }
+                        BridgesScreen(
+                            state = state,
+                            onBack = { page = "year" },
+                            onOpenDay = { date ->
+                                viewModel.focus(date)
+                                page = "year"
+                            },
+                        )
+                    }
+                    else -> YearRoute(
+                        viewModel,
+                        onOpenSettings = { page = "settings" },
+                        onOpenBridges = { page = "bridges" },
                     )
-                } else {
-                    YearRoute(viewModel, onOpenSettings = { showSettings = true })
                 }
             }
         }

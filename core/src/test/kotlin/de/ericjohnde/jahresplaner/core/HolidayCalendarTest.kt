@@ -61,6 +61,21 @@ class HolidayCalendarTest {
     }
 
     @Test
+    fun luxembourgBankHolidaysFollowTheBankingAgreement() {
+        val bank2026 = HolidayCalendar.luxembourgBank(2026)
+        assertEquals(listOf("2026-04-03", "2026-12-24"), bank2026.map { it.date.toString() })
+        assertEquals("Karfreitag", bank2026[0].name)
+        assertFalse(bank2026[0].afternoonOnly)
+        assertEquals("Heiligabend", bank2026[1].name)
+        assertTrue(bank2026[1].afternoonOnly)
+
+        val bank2027 = HolidayCalendar.luxembourgBank(2027)
+        assertEquals(LocalDate.of(2027, 3, 26), bank2027[0].date)
+        assertEquals(DayOfWeek.FRIDAY, bank2027[0].date.dayOfWeek)
+        assertEquals(LocalDate.of(2027, 12, 24), bank2027[1].date)
+    }
+
+    @Test
     fun everyStateIncludesTheNineNationalHolidaysIn2027() {
         val national = listOf(
             LocalDate.of(2027, 1, 1),

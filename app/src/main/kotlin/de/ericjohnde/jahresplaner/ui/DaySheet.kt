@@ -4,21 +4,34 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import de.ericjohnde.jahresplaner.core.DayEntryType
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
 import de.ericjohnde.jahresplaner.core.ResolvedDay
+import de.ericjohnde.jahresplaner.core.WorkPlace
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -29,14 +42,20 @@ private val dayTitle = DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.
 fun DaySheet(
     day: ResolvedDay,
     state: GermanState,
-    onSelect: (DayEntryType) -> Unit,
+    onSave: (DayEntryType, WorkPlace?, Int?) -> Unit,
     onClear: () -> Unit,
+    onSchoolClosed: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val tracksPlace = day.entry == DayEntryType.HOMEOFFICE || day.entry == DayEntryType.DIENSTREISE
+    var minutesText by remember(day.date, day.minutes) {
+        mutableStateOf(day.minutes?.toString().orEmpty())
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -56,11 +75,63 @@ fun DaySheet(
                     FilterChip(
                         selected = day.entry == type,
                         onClick = {
-                            if (day.entry == type) onClear() else onSelect(type)
+                            if (day.entry == type) {
+                                onClear()
+                            } else {
+                                val place = if (type == DayEntryType.HOMEOFFICE || type == DayEntryType.DIENSTREISE) {
+                                    day.place ?: WorkPlace.GERMANY
+                                } else {
+                                    null
+                                }
+                                val minutes = if (place != null) day.minutes else null
+                                onSave(type, place, minutes)
+                            }
                         },
                         label = { Text(type.label) },
                     )
                 }
+            }
+            if (tracksPlace) {
+                Text("Ort", style = MaterialTheme.typography.titleSmall)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WorkPlace.entries.forEach { place ->
+                        FilterChip(
+                            selected = (day.place ?: WorkPlace.GERMANY) == place,
+                            onClick = { onSave(day.entry!!, place, day.minutes) },
+                            label = { Text(place.label) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(4)
+                        minutesText = digits
+                        val minutes = digits.toIntOrNull()
+                        onSave(day.entry!!, day.place ?: WorkPlace.GERMANY, minutes)
+                    },
+                    label = { Text("Minuten außerhalb Luxemburgs") },
+                    supportingText = { Text("Leer heißt ganzer Tag. Unter 30 Minuten zählt der Tag nicht.") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Schulschließtag", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Zusätzlich zu den hinterlegten Ferien, zum Beispiel ein beweglicher Ferientag.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = day.customSchoolClosure, onCheckedChange = onSchoolClosed)
             }
             if (day.entry != null) {
                 TextButton(onClick = onClear) {

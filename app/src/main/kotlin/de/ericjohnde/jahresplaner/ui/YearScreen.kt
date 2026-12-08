@@ -59,7 +59,11 @@ private val monthName = DateTimeFormatter.ofPattern("MMMM", Locale.GERMAN)
 private val spokenDate = DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.GERMAN)
 
 @Composable
-fun YearRoute(viewModel: YearViewModel, onOpenSettings: () -> Unit) {
+fun YearRoute(
+    viewModel: YearViewModel,
+    onOpenSettings: () -> Unit,
+    onOpenBridges: () -> Unit,
+) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
     YearScreen(
         state = state,
@@ -68,8 +72,10 @@ fun YearRoute(viewModel: YearViewModel, onOpenSettings: () -> Unit) {
         onSetMonth = viewModel::setMonth,
         onSelect = viewModel::select,
         onOpenSettings = onOpenSettings,
-        onSetEntry = viewModel::setEntry,
+        onOpenBridges = onOpenBridges,
+        onSaveEntry = viewModel::saveEntry,
         onClearEntry = viewModel::clearEntry,
+        onSchoolClosed = viewModel::setSchoolClosed,
     )
 }
 
@@ -81,8 +87,10 @@ fun YearScreen(
     onSetMonth: (Int) -> Unit,
     onSelect: (LocalDate?) -> Unit,
     onOpenSettings: () -> Unit,
-    onSetEntry: (LocalDate, de.ericjohnde.jahresplaner.core.DayEntryType) -> Unit,
+    onOpenBridges: () -> Unit,
+    onSaveEntry: (LocalDate, de.ericjohnde.jahresplaner.core.DayEntryType, de.ericjohnde.jahresplaner.core.WorkPlace?, Int?) -> Unit,
     onClearEntry: (LocalDate) -> Unit,
+    onSchoolClosed: (LocalDate, Boolean) -> Unit,
 ) {
     val palette = LocalDayPalette.current
     Scaffold(
@@ -112,7 +120,7 @@ fun YearScreen(
                 onPrevious = { onShiftYear(-1) },
                 onNext = { onShiftYear(1) },
             )
-            BalanceCard(state)
+            BalanceCard(state, onOpenBridges)
             MonthPager(
                 state = state,
                 palette = palette,
@@ -121,7 +129,7 @@ fun YearScreen(
                 onSelect = onSelect,
                 modifier = Modifier.weight(1f),
             )
-            Legend(palette)
+            Legend(palette, state.settings.bankHolidays, state.settings.purchaseStart != null)
         }
     }
     val selected = state.selected?.let { state.days[it] }
@@ -129,8 +137,9 @@ fun YearScreen(
         DaySheet(
             day = selected,
             state = state.settings.state,
-            onSelect = { onSetEntry(selected.date, it) },
+            onSave = { type, place, minutes -> onSaveEntry(selected.date, type, place, minutes) },
             onClear = { onClearEntry(selected.date) },
+            onSchoolClosed = { onSchoolClosed(selected.date, it) },
             onDismiss = { onSelect(null) },
         )
     }
@@ -164,14 +173,14 @@ private fun Stepper(
 }
 
 @Composable
-private fun BalanceCard(state: YearUiState) {
+private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
     val balances = state.balances
     val vacationColor = if (balances.vacationRemaining < 0) {
         MaterialTheme.colorScheme.secondary
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val ausgleichColor = if (balances.ausgleichOpen < 0) {
+    val outsideColor = if (balances.outsideDays >= balances.outsideWarningAt) {
         MaterialTheme.colorScheme.secondary
     } else {
         MaterialTheme.colorScheme.onSurface
@@ -195,11 +204,11 @@ private fun BalanceCard(state: YearUiState) {
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Ausgleich offen", style = MaterialTheme.typography.labelMedium)
+                    Text("Außerhalb", style = MaterialTheme.typography.labelMedium)
                     Text(
-                        text = balances.ausgleichOpen.toString(),
+                        text = "${balances.outsideDays}/${balances.outsideDayLimit}",
                         style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
-                        color = ausgleichColor,
+                        color = outsideColor,
                     )
                 }
             }
@@ -208,9 +217,35 @@ private fun BalanceCard(state: YearUiState) {
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                text = "Ausgleich aus Feiertagen ${balances.ausgleichOwed} · genommen ${balances.ausgleichTaken} · geplant ${balances.ausgleichPlanned}",
+                text = "Deutschland ${balances.germanyDays} · Drittstaat ${balances.thirdDays} · geplant ${balances.outsidePlanned} · Ausgleich offen ${balances.ausgleichOpen}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            Text(
+                text = "Gleitzeit ${balances.flexHoursRemaining} h · Gleittage ${balances.flexDays}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (state.settings.purchaseStart != null) {
+                Text(
+                    text = "Urlaubskauf ${balances.purchaseTaken + balances.purchasePlanned} von ${balances.purchaseDays} · geplant ${balances.purchasePlanned}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (balances.outsideDays > balances.outsideDayLimit) {
+                Text(
+                    "Die Grenze von ${balances.outsideDayLimit} Tagen ist überschritten.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            } else if (balances.outsideDays >= balances.outsideWarningAt) {
+                Text(
+                    "Noch ${balances.outsideDayLimit - balances.outsideDays} Tage bis zur Grenze.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            androidx.compose.material3.TextButton(onClick = onOpenBridges) {
+                Text("Brückentage")
+            }
         }
     }
 }
@@ -331,14 +366,22 @@ private fun DayCell(
     onClick: () -> Unit,
 ) {
     val fill = day.display.fill(palette)
-    val label = day.entry?.short
-        ?: day.luxembourgHoliday?.short
-        ?: if (day.display == DisplayKind.TEILZEIT) "Frei" else day.germanHoliday?.short
-        ?: ""
+    val label = if (day.display == DisplayKind.KAUF) {
+        "Kauf"
+    } else {
+        day.entry?.short
+            ?: day.luxembourgHoliday?.short
+            ?: day.bankHoliday?.short
+            ?: if (day.display == DisplayKind.TEILZEIT) "Frei" else day.germanHoliday?.short
+            ?: ""
+    }
     val description = buildString {
         append(day.date.format(spokenDate))
         append(", ")
         append(label.ifBlank { if (day.display == DisplayKind.WOCHENENDE) "Wochenende" else "Arbeitstag" })
+        if (day.bankHoliday != null) append(", Bankfeiertag")
+        if (day.purchasedVacation) append(", gekaufter Urlaub")
+        if (day.schoolClosed) append(", Schule geschlossen")
     }
     val shape = RoundedCornerShape(6.dp)
     Box(
@@ -363,13 +406,31 @@ private fun DayCell(
             fontSize = 13.sp,
             color = palette.ink,
         )
-        if (day.germanHoliday != null && day.luxembourgHoliday == null) {
+        if (day.germanHoliday != null && day.luxembourgHoliday == null && day.display != DisplayKind.BANK) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(4.dp)
                     .size(6.dp)
                     .background(palette.deMarker, CircleShape),
+            )
+        }
+        if (day.bankHoliday?.afternoonOnly == true) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(4.dp)
+                    .size(6.dp)
+                    .background(palette.bank, CircleShape),
+            )
+        }
+        if (day.schoolClosed) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .size(6.dp)
+                    .background(palette.school, CircleShape),
             )
         }
         if (label.isNotEmpty()) {
@@ -388,7 +449,7 @@ private fun DayCell(
 }
 
 @Composable
-private fun Legend(palette: DayPalette) {
+private fun Legend(palette: DayPalette, bankHolidays: Boolean, purchase: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -398,9 +459,12 @@ private fun Legend(palette: DayPalette) {
     ) {
         LegendItem("Urlaub", palette.vacation, palette.ink)
         LegendItem("Feiertag", palette.holiday, palette.ink)
+        if (bankHolidays) LegendItem("Bank", palette.bank, palette.ink)
+        if (purchase) LegendItem("Kauf", palette.purchase, palette.ink)
         LegendItem("Ausgleich", palette.ausgleich, palette.ink)
         LegendItem("Homeoffice", palette.home, palette.ink)
         LegendItem("Reise", palette.trip, palette.ink)
+        LegendItem("Schule", palette.school, palette.ink)
     }
 }
 
@@ -422,6 +486,8 @@ private fun DisplayKind.fill(palette: DayPalette): Color = when (this) {
     DisplayKind.WOCHENENDE -> palette.weekend
     DisplayKind.TEILZEIT -> palette.partTime
     DisplayKind.FEIERTAG -> palette.holiday
+    DisplayKind.BANK -> palette.bank
+    DisplayKind.KAUF -> palette.purchase
     DisplayKind.URLAUB -> palette.vacation
     DisplayKind.AUSGLEICH -> palette.ausgleich
     DisplayKind.HOMEOFFICE -> palette.home

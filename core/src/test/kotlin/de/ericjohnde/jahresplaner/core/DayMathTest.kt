@@ -95,6 +95,31 @@ class DayMathTest {
     }
 
     @Test
+    fun holidayOnAPartTimeDayLeavesVacationUntouchedAndOwesAusgleich() {
+        val nationalDay = LocalDate.of(2027, 6, 23)
+        val partTime = settings(off = weekdaysOff + DayOfWeek.WEDNESDAY)
+        val marked = DayMath.balances(
+            2027,
+            listOf(MarkedDay(nationalDay, DayEntryType.URLAUB)),
+            partTime,
+            today,
+        )
+        assertEquals(0, marked.vacationPlanned)
+        assertEquals(6, marked.ausgleichOwed)
+
+        val fullTime = DayMath.balances(2027, emptyList(), settings(), today)
+        assertEquals(5, fullTime.ausgleichOwed)
+
+        val day = DayMath.resolveYear(2027, emptyList(), partTime).getValue(nationalDay)
+        assertFalse(day.contractWorkday)
+        assertEquals(DisplayKind.FEIERTAG, day.display)
+        val lines = day.explanations()
+        assertTrue(lines.any { it.contains("Teilzeittag") })
+        assertTrue(lines.any { it.contains("mindert den Urlaub nicht") })
+        assertTrue(lines.any { it.contains("Ausgleichstag") })
+    }
+
+    @Test
     fun compensatoryDaysFollowContractFreeLuxembourgHolidays() {
         val balances = DayMath.balances(2027, emptyList(), settings(), today)
         assertEquals(5, balances.ausgleichOwed)
@@ -134,6 +159,232 @@ class DayMathTest {
         val lines = DayMath.explanations(day, GermanState.RP)
         assertTrue(lines.any { it.contains("Rheinland-Pfalz") })
         assertTrue(lines.any { it.contains("Arbeitstag") })
+    }
+
+    @Test
+    fun homeOfficeDefaultsToAGermanyDayAndShortWorkDoesNotCount() {
+        val friday = LocalDate.of(2027, 5, 7)
+        val full = DayMath.balances(2027, listOf(MarkedDay(friday, DayEntryType.HOMEOFFICE)), settings(), today)
+        assertEquals(1, full.germanyPlanned)
+        assertEquals(0, full.thirdDays)
+
+        val short = DayMath.balances(
+            2027,
+            listOf(MarkedDay(friday, DayEntryType.HOMEOFFICE, WorkPlace.GERMANY, 20)),
+            settings(),
+            today,
+        )
+        assertEquals(0, short.outsideDays)
+
+        val halfHour = DayMath.balances(
+            2027,
+            listOf(MarkedDay(friday, DayEntryType.DIENSTREISE, WorkPlace.THIRD, 30)),
+            settings(),
+            today,
+        )
+        assertEquals(1, halfHour.thirdPlanned)
+        assertEquals(0, halfHour.germanyDays)
+
+        val inLuxembourg = DayMath.balances(
+            2027,
+            listOf(MarkedDay(friday, DayEntryType.DIENSTREISE, WorkPlace.LUXEMBOURG, null)),
+            settings(),
+            today,
+        )
+        assertEquals(0, inLuxembourg.outsideDays)
+    }
+
+    @Test
+    fun flexDayOnAWorkdayConsumesHours() {
+        val wednesday = LocalDate.of(2027, 3, 24)
+        val saturday = LocalDate.of(2027, 3, 27)
+        val balances = DayMath.balances(
+            2027,
+            listOf(
+                MarkedDay(wednesday, DayEntryType.GLEITTAG),
+                MarkedDay(saturday, DayEntryType.GLEITTAG),
+            ),
+            settings().copy(flexHours = 24, flexHoursPerDay = 8),
+            today,
+        )
+        assertEquals(1, balances.flexDays)
+        assertEquals(16, balances.flexHoursRemaining)
+    }
+
+    @Test
+    fun ascensionFridayIsABridgeOutsideSchoolHolidays() {
+        val days = DayMath.resolveYear(2027, emptyList(), settings())
+        val bridges = DayMath.bridges(days.values, today)
+        val friday = bridges.first { it.vacationDays == listOf(LocalDate.of(2027, 5, 7)) }
+        assertEquals(4, friday.freeDayCount)
+        assertEquals(LocalDate.of(2027, 5, 6), friday.freeFrom)
+        assertEquals(LocalDate.of(2027, 5, 9), friday.freeUntil)
+        assertFalse(friday.duringSchoolHoliday)
+        val pentecostFriday = bridges.first { it.vacationDays == listOf(LocalDate.of(2027, 5, 14)) }
+        assertEquals(LocalDate.of(2027, 5, 14), pentecostFriday.freeFrom)
+        assertEquals(LocalDate.of(2027, 5, 17), pentecostFriday.freeUntil)
+        assertTrue(bridges.none { it.vacationDays == listOf(LocalDate.of(2027, 5, 21)) })
+    }
+
+    @Test
+    fun bankHolidayFreesGoodFridayAndLeavesTheChristmasEveMorning() {
+        val goodFriday = LocalDate.of(2027, 3, 26)
+        val christmasEve = LocalDate.of(2027, 12, 24)
+        val on = settings().copy(bankHolidays = true)
+        val balances = DayMath.balances(
+            2027,
+            listOf(
+                MarkedDay(goodFriday, DayEntryType.URLAUB),
+                MarkedDay(christmasEve, DayEntryType.URLAUB),
+            ),
+            on,
+            today,
+        )
+        assertEquals(1, balances.vacationPlanned)
+        assertEquals(5, balances.ausgleichOwed)
+
+        val fridayOff = DayMath.balances(
+            2027,
+            emptyList(),
+            on.copy(partTimeOff = weekdaysOff + DayOfWeek.FRIDAY),
+            today,
+        )
+        assertEquals(6, fridayOff.ausgleichOwed)
+
+        val year = DayMath.resolveYear(2027, emptyList(), on)
+        val friday = year.getValue(goodFriday)
+        assertEquals(DisplayKind.BANK, friday.display)
+        assertFalse(friday.consumesVacation)
+        val fridayLines = friday.explanations()
+        assertTrue(fridayLines.any { it.contains("Bankfeiertag") && it.contains("mindert den Urlaub nicht") })
+        val eve = year.getValue(christmasEve)
+        assertTrue(eve.contractWorkday)
+        assertEquals(DisplayKind.BUERO, eve.display)
+        assertTrue(eve.explanations().any { it.contains("ab Mittag") })
+
+        val off = DayMath.resolveYear(2027, emptyList(), settings())
+        assertEquals(DisplayKind.BUERO, off.getValue(goodFriday).display)
+        assertEquals(null, off.getValue(goodFriday).bankHoliday)
+    }
+
+    @Test
+    fun bankHolidayOnAWeekendDoesNotOweAusgleich() {
+        val today2023 = LocalDate.of(2023, 1, 1)
+        val off = DayMath.balances(2023, emptyList(), settings().copy(bankHolidays = false), today2023)
+        val on = DayMath.balances(2023, emptyList(), settings().copy(bankHolidays = true), today2023)
+        assertEquals(off.ausgleichOwed, on.ausgleichOwed)
+        val eve = DayMath.resolveYear(2023, emptyList(), settings().copy(bankHolidays = true))
+            .getValue(LocalDate.of(2023, 12, 24))
+        assertEquals(DayOfWeek.SUNDAY, eve.date.dayOfWeek)
+        assertTrue(eve.bankHoliday?.afternoonOnly == true)
+        assertTrue(eve.explanations().any { it.contains("kein Ausgleichstag") })
+    }
+
+    @Test
+    fun goodFridayBecomesFreeAndTheBridgeMovesToThursday() {
+        val on = DayMath.bridges(
+            DayMath.resolveYear(2027, emptyList(), settings().copy(bankHolidays = true)).values,
+            today,
+        )
+        assertTrue(on.any { it.vacationDays == listOf(LocalDate.of(2027, 3, 25)) })
+        val off = DayMath.bridges(DayMath.resolveYear(2027, emptyList(), settings()).values, today)
+        assertTrue(off.any { it.vacationDays == listOf(LocalDate.of(2027, 3, 26)) })
+        assertTrue(off.none { it.vacationDays == listOf(LocalDate.of(2027, 3, 25)) })
+    }
+
+    @Test
+    fun bridgeListKeepsTheChosenFreeDaysPerVacationDay() {
+        val days = DayMath.resolveYear(2027, emptyList(), settings().copy(bankHolidays = true))
+        val atFour = DayMath.bridges(days.values, today, 4)
+        val ascension = atFour.first { it.vacationDays == listOf(LocalDate.of(2027, 5, 7)) }
+        assertEquals(4, ascension.freeDayCount)
+        assertEquals(1, ascension.vacationDays.size)
+
+        val atFive = DayMath.bridges(days.values, today, 5)
+        assertTrue(atFive.none { it.vacationDays == listOf(LocalDate.of(2027, 5, 7)) })
+        assertTrue(atFive.any { it.vacationDays == listOf(LocalDate.of(2027, 3, 25)) })
+        assertTrue(atFive.all { it.freeDayCount >= 5 * it.vacationDays.size })
+    }
+
+    @Test
+    fun purchasedVacationIsFixedOnWorkdaysAndDoesNotIncreaseTheBalance() {
+        val start = LocalDate.of(2027, 3, 24)
+        val bought = settings().copy(purchaseStart = start, purchaseDays = 3)
+        val plain = DayMath.balances(2027, emptyList(), settings(), today)
+        val balances = DayMath.balances(2027, emptyList(), bought, today)
+        assertEquals(plain.vacationEntitlement, balances.vacationEntitlement)
+        assertEquals(plain.vacationRemaining, balances.vacationRemaining)
+        assertEquals(0, balances.vacationPlanned)
+        assertEquals(3, balances.purchaseDays)
+        assertEquals(3, balances.purchasePlanned)
+        assertEquals(0, balances.purchaseTaken)
+        assertEquals(
+            listOf(LocalDate.of(2027, 3, 24), LocalDate.of(2027, 3, 25), LocalDate.of(2027, 3, 26)),
+            DayMath.purchasedVacationDates(bought),
+        )
+
+        val marked = DayMath.balances(
+            2027,
+            listOf(MarkedDay(start, DayEntryType.URLAUB)),
+            bought,
+            today,
+        )
+        assertEquals(0, marked.vacationPlanned)
+        assertEquals(plain.vacationRemaining, marked.vacationRemaining)
+        val day = DayMath.resolveYear(2027, emptyList(), bought).getValue(start)
+        assertEquals(DisplayKind.KAUF, day.display)
+        assertTrue(day.explanations().any { it.contains("Gekaufter Urlaub") && it.contains("mindert den Urlaub nicht") })
+    }
+
+    @Test
+    fun purchasedVacationSkipsWeekendsHolidaysAndPartTime() {
+        val fromSaturday = settings().copy(purchaseStart = LocalDate.of(2027, 3, 27), purchaseDays = 2)
+        assertEquals(
+            listOf(LocalDate.of(2027, 3, 30), LocalDate.of(2027, 3, 31)),
+            DayMath.purchasedVacationDates(fromSaturday),
+        )
+
+        val wednesdayOff = settings(off = weekdaysOff + DayOfWeek.WEDNESDAY)
+            .copy(purchaseStart = LocalDate.of(2027, 3, 24), purchaseDays = 2)
+        assertEquals(
+            listOf(LocalDate.of(2027, 3, 25), LocalDate.of(2027, 3, 26)),
+            DayMath.purchasedVacationDates(wednesdayOff),
+        )
+
+        val withBank = settings().copy(
+            purchaseStart = LocalDate.of(2027, 3, 24),
+            purchaseDays = 3,
+            bankHolidays = true,
+        )
+        assertEquals(
+            listOf(LocalDate.of(2027, 3, 24), LocalDate.of(2027, 3, 25), LocalDate.of(2027, 3, 30)),
+            DayMath.purchasedVacationDates(withBank),
+        )
+    }
+
+    @Test
+    fun purchasedVacationBeforeTodayCountsAsTaken() {
+        val bought = settings().copy(purchaseStart = LocalDate.of(2026, 12, 7), purchaseDays = 2)
+        val balances = DayMath.balances(2026, emptyList(), bought, today)
+        assertEquals(2, balances.purchaseTaken)
+        assertEquals(0, balances.purchasePlanned)
+        assertEquals(0, balances.vacationTaken)
+    }
+
+    @Test
+    fun purchasedDayIsNotSuggestedAsABridge() {
+        val bought = settings().copy(purchaseStart = LocalDate.of(2027, 5, 7), purchaseDays = 1)
+        val bridges = DayMath.bridges(DayMath.resolveYear(2027, emptyList(), bought).values, today, 4)
+        assertTrue(bridges.none { LocalDate.of(2027, 5, 7) in it.vacationDays })
+    }
+
+    @Test
+    fun schoolHolidaysMatchOfficialRanges() {
+        assertTrue(SchoolCalendar.isClosed("RP", LocalDate.of(2026, 7, 1)))
+        assertFalse(SchoolCalendar.isClosed("RP", LocalDate.of(2026, 6, 1)))
+        assertTrue(SchoolCalendar.isClosed("LU", LocalDate.of(2027, 7, 16)))
+        assertFalse(SchoolCalendar.isClosed("LU", LocalDate.of(2027, 7, 1)))
+        assertTrue(SchoolCalendar.isClosed("RP", LocalDate.of(2026, 6, 1), setOf(LocalDate.of(2026, 6, 1))))
     }
 
     private fun ResolvedDay.explanations(): List<String> = DayMath.explanations(this, GermanState.RP)

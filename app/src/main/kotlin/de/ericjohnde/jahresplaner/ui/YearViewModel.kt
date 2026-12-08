@@ -4,14 +4,17 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.ericjohnde.jahresplaner.JahresplanerApp
+import de.ericjohnde.jahresplaner.core.BridgeSuggestion
 import de.ericjohnde.jahresplaner.core.CalendarSettings
 import de.ericjohnde.jahresplaner.core.DayEntryType
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
 import de.ericjohnde.jahresplaner.core.MarkedDay
 import de.ericjohnde.jahresplaner.core.ResolvedDay
+import de.ericjohnde.jahresplaner.core.WorkPlace
 import de.ericjohnde.jahresplaner.core.YearBalances
 import de.ericjohnde.jahresplaner.data.DayEntryEntity
+import de.ericjohnde.jahresplaner.data.SchoolClosureEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -28,12 +31,14 @@ data class YearUiState(
     val settings: CalendarSettings,
     val days: Map<LocalDate, ResolvedDay>,
     val balances: YearBalances,
+    val bridges: List<BridgeSuggestion>,
     val selected: LocalDate?,
 )
 
 class YearViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as JahresplanerApp
     private val dao = app.database.dayDao()
+    private val schoolClosures = app.database.schoolClosureDao()
     private val settingsRepository = app.settingsRepository
 
     private val today = LocalDate.now()
@@ -46,19 +51,31 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         dao.observeRange("$value-01-01", "${value + 1}-01-01")
     }
 
-    val ui = combine(year, month, selected, settingsRepository.preferences, marks) { y, m, sel, prefs, entries ->
+    private val closures = schoolClosures.observeAll()
+
+    val ui = combine(
+        combine(year, month, selected) { y, m, sel -> Triple(y, m, sel) },
+        settingsRepository.preferences,
+        marks,
+        closures,
+    ) { selection, prefs, entries, closed ->
+        val (y, m, sel) = selection
         val settings = settingsRepository.calendarSettings(prefs, y)
+        val extra = closed.map { LocalDate.parse(it.date) }.toSet()
         val marked = entries.mapNotNull { entity ->
             val type = runCatching { DayEntryType.valueOf(entity.type) }.getOrNull() ?: return@mapNotNull null
-            MarkedDay(LocalDate.parse(entity.date), type)
+            val place = entity.place?.let { runCatching { WorkPlace.valueOf(it) }.getOrNull() }
+            MarkedDay(LocalDate.parse(entity.date), type, place, entity.minutes)
         }
+        val days = DayMath.resolveYear(y, marked, settings, extra)
         YearUiState(
             year = y,
             month = m,
             today = today,
             settings = settings,
-            days = DayMath.resolveYear(y, marked, settings),
-            balances = DayMath.balances(y, marked, settings, today),
+            days = days,
+            balances = DayMath.balances(y, marked, settings, today, extra),
+            bridges = DayMath.bridges(days.values, today, settings.bridgeFreeDays),
             selected = sel,
         )
     }.stateIn(
@@ -89,14 +106,35 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         selected.value = date
     }
 
-    fun setEntry(date: LocalDate, type: DayEntryType) {
+    fun focus(date: LocalDate) {
+        year.value = date.year
+        month.value = date.monthValue
+        selected.value = date
+    }
+
+    fun saveEntry(date: LocalDate, type: DayEntryType, place: WorkPlace?, minutes: Int?) {
         viewModelScope.launch {
-            dao.upsert(DayEntryEntity(date.toString(), type.name))
+            val tracksPlace = type == DayEntryType.HOMEOFFICE || type == DayEntryType.DIENSTREISE
+            dao.upsert(
+                DayEntryEntity(
+                    date = date.toString(),
+                    type = type.name,
+                    place = if (tracksPlace) (place ?: WorkPlace.GERMANY).name else null,
+                    minutes = if (tracksPlace) minutes else null,
+                ),
+            )
         }
     }
 
     fun clearEntry(date: LocalDate) {
         viewModelScope.launch { dao.delete(date.toString()) }
+    }
+
+    fun setSchoolClosed(date: LocalDate, closed: Boolean) {
+        viewModelScope.launch {
+            if (closed) schoolClosures.insert(SchoolClosureEntity(date.toString()))
+            else schoolClosures.delete(date.toString())
+        }
     }
 
     fun setState(state: GermanState) {
@@ -117,6 +155,39 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setCarryover(selectedYear, days) }
     }
 
+    fun setFlexHours(hours: Int) {
+        val selectedYear = year.value
+        viewModelScope.launch { settingsRepository.setFlexHours(selectedYear, hours) }
+    }
+
+    fun setFlexHoursPerDay(hours: Int) {
+        viewModelScope.launch { settingsRepository.setFlexHoursPerDay(hours) }
+    }
+
+    fun setOutsideDayLimit(days: Int) {
+        viewModelScope.launch { settingsRepository.setOutsideDayLimit(days) }
+    }
+
+    fun setSchoolInLuxembourg(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setSchoolInLuxembourg(enabled) }
+    }
+
+    fun setBankHolidays(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setBankHolidays(enabled) }
+    }
+
+    fun setBridgeFreeDays(days: Int) {
+        viewModelScope.launch { settingsRepository.setBridgeFreeDays(days) }
+    }
+
+    fun setPurchaseStart(date: LocalDate?) {
+        viewModelScope.launch { settingsRepository.setPurchaseStart(date) }
+    }
+
+    fun setPurchaseDays(days: Int) {
+        viewModelScope.launch { settingsRepository.setPurchaseDays(days) }
+    }
+
     private fun initialState(): YearUiState {
         val settings = CalendarSettings(
             state = GermanState.RP,
@@ -124,13 +195,15 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
             vacationEntitlement = 26,
             vacationCarryover = 0,
         )
+        val days = DayMath.resolveYear(today.year, emptyList(), settings)
         return YearUiState(
             year = today.year,
             month = today.monthValue,
             today = today,
             settings = settings,
-            days = DayMath.resolveYear(today.year, emptyList(), settings),
+            days = days,
             balances = DayMath.balances(today.year, emptyList(), settings, today),
+            bridges = DayMath.bridges(days.values, today, settings.bridgeFreeDays),
             selected = null,
         )
     }

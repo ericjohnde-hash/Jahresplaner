@@ -2,6 +2,7 @@ package de.ericjohnde.jahresplaner.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -11,6 +12,7 @@ import de.ericjohnde.jahresplaner.core.GermanState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
+import java.time.LocalDate
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
@@ -18,6 +20,13 @@ class SettingsRepository(context: Context) {
     private val dataStore = context.applicationContext.settingsDataStore
     private val stateKey = stringPreferencesKey("german_state")
     private val partTimeKey = stringPreferencesKey("part_time_off")
+    private val schoolInLuxembourgKey = booleanPreferencesKey("school_in_luxembourg")
+    private val bankHolidaysKey = booleanPreferencesKey("bank_holidays")
+    private val bridgeFreeDaysKey = intPreferencesKey("bridge_free_days")
+    private val purchaseStartKey = stringPreferencesKey("vacation_purchase_start")
+    private val purchaseDaysKey = intPreferencesKey("vacation_purchase_days")
+    private val outsideLimitKey = intPreferencesKey("outside_day_limit")
+    private val flexHoursPerDayKey = intPreferencesKey("flex_hours_per_day")
 
     val preferences: Flow<Preferences> = dataStore.data
 
@@ -38,6 +47,16 @@ class SettingsRepository(context: Context) {
             partTimeOff = partTimeOff,
             vacationEntitlement = preferences[intPreferencesKey("entitlement_$year")] ?: 26,
             vacationCarryover = preferences[intPreferencesKey("carryover_$year")] ?: 0,
+            flexHours = preferences[intPreferencesKey("flex_hours_$year")] ?: 0,
+            flexHoursPerDay = preferences[flexHoursPerDayKey] ?: 8,
+            outsideDayLimit = preferences[outsideLimitKey] ?: 34,
+            schoolInLuxembourg = preferences[schoolInLuxembourgKey] ?: false,
+            bankHolidays = preferences[bankHolidaysKey] ?: false,
+            bridgeFreeDays = (preferences[bridgeFreeDaysKey] ?: 4).coerceIn(4, 8),
+            purchaseStart = preferences[purchaseStartKey]?.let { raw ->
+                runCatching { LocalDate.parse(raw) }.getOrNull()
+            },
+            purchaseDays = (preferences[purchaseDaysKey] ?: 1).coerceIn(1, 20),
         )
     }
 
@@ -57,5 +76,39 @@ class SettingsRepository(context: Context) {
 
     suspend fun setCarryover(year: Int, days: Int) {
         dataStore.edit { it[intPreferencesKey("carryover_$year")] = days.coerceIn(0, 366) }
+    }
+
+    suspend fun setFlexHours(year: Int, hours: Int) {
+        dataStore.edit { it[intPreferencesKey("flex_hours_$year")] = hours.coerceIn(0, 999) }
+    }
+
+    suspend fun setFlexHoursPerDay(hours: Int) {
+        dataStore.edit { it[flexHoursPerDayKey] = hours.coerceIn(1, 24) }
+    }
+
+    suspend fun setOutsideDayLimit(days: Int) {
+        dataStore.edit { it[outsideLimitKey] = days.coerceIn(1, 366) }
+    }
+
+    suspend fun setSchoolInLuxembourg(enabled: Boolean) {
+        dataStore.edit { it[schoolInLuxembourgKey] = enabled }
+    }
+
+    suspend fun setBankHolidays(enabled: Boolean) {
+        dataStore.edit { it[bankHolidaysKey] = enabled }
+    }
+
+    suspend fun setBridgeFreeDays(days: Int) {
+        dataStore.edit { it[bridgeFreeDaysKey] = days.coerceIn(4, 8) }
+    }
+
+    suspend fun setPurchaseStart(date: LocalDate?) {
+        dataStore.edit { prefs ->
+            if (date == null) prefs.remove(purchaseStartKey) else prefs[purchaseStartKey] = date.toString()
+        }
+    }
+
+    suspend fun setPurchaseDays(days: Int) {
+        dataStore.edit { it[purchaseDaysKey] = days.coerceIn(1, 20) }
     }
 }

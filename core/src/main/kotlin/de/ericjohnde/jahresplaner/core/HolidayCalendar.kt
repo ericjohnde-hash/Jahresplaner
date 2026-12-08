@@ -7,6 +7,7 @@ data class Holiday(
     val date: LocalDate,
     val name: String,
     val short: String,
+    val afternoonOnly: Boolean = false,
 )
 
 /**
@@ -14,11 +15,16 @@ data class Holiday(
  *
  * Luxemburg: die elf Tage aus Art. L. 232-2 Code du travail. Karfreitag ist dort
  * kein gesetzlicher Feiertag. Fällt ein Feiertag auf einen vertraglich freien Tag,
- * zählt [DayMath] ihn als Ausgleichstag.
+ * auch auf einen freien Teilzeittag, bleibt der Jahresurlaub unberührt und
+ * [DayMath] zählt einen Ausgleichstag.
  *
  * Deutschland: die bundesweiten Feiertage plus die landesweiten. Gemeindliche
  * Feiertage fehlen, darunter Mariä Himmelfahrt in Teilen Bayerns, Fronleichnam
  * in Teilen Sachsens und Thüringens und das Augsburger Friedensfest.
+ *
+ * Bankfeiertage: Karfreitag und Heiligabend ab Mittag, Artikel 19.3.A.b der
+ * Kollektivvereinbarung der Bankangestellten. Sie gelten nur, wenn sie in den
+ * Einstellungen eingeschaltet sind, und erzeugen am Wochenende keinen Ausgleichstag.
  */
 object HolidayCalendar {
     fun easterSunday(year: Int): LocalDate {
@@ -54,6 +60,14 @@ object HolidayCalendar {
             fixed(year, 12, 25, "1. Weihnachtstag", "Weihn."),
             fixed(year, 12, 26, "2. Weihnachtstag", "2. Weihn."),
         ).sortedBy { it.date }
+    }
+
+    fun luxembourgBank(year: Int): List<Holiday> {
+        val easter = easterSunday(year)
+        return listOf(
+            movable(easter.minusDays(2), "Karfreitag", "Karfr."),
+            Holiday(LocalDate.of(year, 12, 24), "Heiligabend", "ab 12", afternoonOnly = true),
+        )
     }
 
     fun germany(state: GermanState, year: Int): List<Holiday> {
