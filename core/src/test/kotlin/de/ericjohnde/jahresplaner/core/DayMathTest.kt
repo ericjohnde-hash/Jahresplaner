@@ -41,21 +41,21 @@ class DayMathTest {
             MarkedDay(LocalDate.of(2026, 1, 2), DayEntryType.URLAUB),
         )
         val balances = DayMath.balances(2027, marks, settings(), today)
-        assertEquals(1, balances.vacationPlanned)
-        assertEquals(0, balances.vacationTaken)
-        assertEquals(27, balances.vacationRemaining)
+        assertDays(1.0, balances.vacationPlanned)
+        assertDays(0.0, balances.vacationTaken)
+        assertDays(27.0, balances.vacationRemaining)
 
         val past = DayMath.balances(2026, marks, settings(), today)
-        assertEquals(1, past.vacationTaken)
-        assertEquals(0, past.vacationPlanned)
+        assertDays(1.0, past.vacationTaken)
+        assertDays(0.0, past.vacationPlanned)
     }
 
     @Test
     fun todayCountsAsTaken() {
         val marks = listOf(MarkedDay(today, DayEntryType.URLAUB))
         val balances = DayMath.balances(2026, marks, settings(), today)
-        assertEquals(1, balances.vacationTaken)
-        assertEquals(0, balances.vacationPlanned)
+        assertDays(1.0, balances.vacationTaken)
+        assertDays(0.0, balances.vacationPlanned)
     }
 
     @Test
@@ -67,7 +67,7 @@ class DayMathTest {
             settings(),
             today,
         )
-        assertEquals(1, balances.vacationPlanned)
+        assertDays(1.0, balances.vacationPlanned)
     }
 
     @Test
@@ -79,7 +79,7 @@ class DayMathTest {
             settings(),
             today,
         )
-        assertEquals(0, balances.vacationPlanned)
+        assertDays(0.0, balances.vacationPlanned)
     }
 
     @Test
@@ -91,7 +91,7 @@ class DayMathTest {
             settings(off = weekdaysOff + DayOfWeek.WEDNESDAY),
             today,
         )
-        assertEquals(0, balances.vacationPlanned)
+        assertDays(0.0, balances.vacationPlanned)
     }
 
     @Test
@@ -104,7 +104,7 @@ class DayMathTest {
             partTime,
             today,
         )
-        assertEquals(0, marked.vacationPlanned)
+        assertDays(0.0, marked.vacationPlanned)
         assertEquals(6, marked.ausgleichOwed)
 
         val fullTime = DayMath.balances(2027, emptyList(), settings(), today)
@@ -240,7 +240,7 @@ class DayMathTest {
             on,
             today,
         )
-        assertEquals(1, balances.vacationPlanned)
+        assertDays(1.0, balances.vacationPlanned)
         assertEquals(5, balances.ausgleichOwed)
 
         val fridayOff = DayMath.balances(
@@ -313,8 +313,8 @@ class DayMathTest {
         val plain = DayMath.balances(2027, emptyList(), settings(), today)
         val balances = DayMath.balances(2027, emptyList(), bought, today)
         assertEquals(plain.vacationEntitlement, balances.vacationEntitlement)
-        assertEquals(plain.vacationRemaining, balances.vacationRemaining)
-        assertEquals(0, balances.vacationPlanned)
+        assertDays(plain.vacationRemaining, balances.vacationRemaining)
+        assertDays(0.0, balances.vacationPlanned)
         assertEquals(3, balances.purchaseDays)
         assertEquals(3, balances.purchasePlanned)
         assertEquals(0, balances.purchaseTaken)
@@ -329,8 +329,8 @@ class DayMathTest {
             bought,
             today,
         )
-        assertEquals(0, marked.vacationPlanned)
-        assertEquals(plain.vacationRemaining, marked.vacationRemaining)
+        assertDays(0.0, marked.vacationPlanned)
+        assertDays(plain.vacationRemaining, marked.vacationRemaining)
         val day = DayMath.resolveYear(2027, emptyList(), bought).getValue(start)
         assertEquals(DisplayKind.KAUF, day.display)
         assertTrue(day.explanations().any { it.contains("Gekaufter Urlaub") && it.contains("mindert den Urlaub nicht") })
@@ -368,7 +368,7 @@ class DayMathTest {
         val balances = DayMath.balances(2026, emptyList(), bought, today)
         assertEquals(2, balances.purchaseTaken)
         assertEquals(0, balances.purchasePlanned)
-        assertEquals(0, balances.vacationTaken)
+        assertDays(0.0, balances.vacationTaken)
     }
 
     @Test
@@ -385,6 +385,134 @@ class DayMathTest {
         assertTrue(SchoolCalendar.isClosed("LU", LocalDate.of(2027, 7, 16)))
         assertFalse(SchoolCalendar.isClosed("LU", LocalDate.of(2027, 7, 1)))
         assertTrue(SchoolCalendar.isClosed("RP", LocalDate.of(2026, 6, 1), setOf(LocalDate.of(2026, 6, 1))))
+    }
+
+    @Test
+    fun halfVacationCountsAsHalfADay() {
+        val friday = LocalDate.of(2027, 5, 7)
+        val monday = LocalDate.of(2027, 5, 10)
+        val half = DayMath.balances(
+            2027,
+            listOf(MarkedDay(friday, DayEntryType.URLAUB, halfDay = true)),
+            settings(),
+            today,
+        )
+        assertDays(0.5, half.vacationPlanned)
+        assertDays(0.0, half.vacationTaken)
+        assertDays(27.5, half.vacationRemaining)
+
+        val twoHalves = DayMath.balances(
+            2027,
+            listOf(
+                MarkedDay(friday, DayEntryType.URLAUB, halfDay = true),
+                MarkedDay(monday, DayEntryType.URLAUB, halfDay = true),
+            ),
+            settings(),
+            today,
+        )
+        assertDays(1.0, twoHalves.vacationPlanned)
+
+        val todayHalf = DayMath.balances(
+            2026,
+            listOf(MarkedDay(today, DayEntryType.URLAUB, halfDay = true)),
+            settings(),
+            today,
+        )
+        assertDays(0.5, todayHalf.vacationTaken)
+        assertDays(0.0, todayHalf.vacationPlanned)
+
+        val weekend = DayMath.balances(
+            2027,
+            listOf(MarkedDay(LocalDate.of(2027, 5, 8), DayEntryType.URLAUB, halfDay = true)),
+            settings(),
+            today,
+        )
+        assertDays(0.0, weekend.vacationPlanned)
+
+        val holiday = DayMath.resolveYear(
+            2027,
+            listOf(MarkedDay(LocalDate.of(2027, 5, 6), DayEntryType.URLAUB, halfDay = true)),
+            settings(),
+            today = today,
+        ).getValue(LocalDate.of(2027, 5, 6))
+        assertTrue(holiday.halfDay)
+        assertFalse(holiday.consumesVacation)
+        assertTrue(holiday.explanations().any { it.contains("Halber Urlaubstag") && it.contains("ohnehin frei") })
+
+        val workday = DayMath.resolveYear(
+            2027,
+            listOf(MarkedDay(friday, DayEntryType.URLAUB, halfDay = true)),
+            settings(),
+            today = today,
+        ).getValue(friday)
+        assertTrue(workday.explanations().any { it.contains("Zählt als halber Urlaubstag.") })
+        assertEquals("25,5", DayMath.formatDays(25.5))
+        assertEquals("26", DayMath.formatDays(26.0))
+        assertEquals("-0,5", DayMath.formatDays(-0.5))
+    }
+
+    @Test
+    fun homeOfficeWeekdaysFillWorkdaysFromToday() {
+        val preset = settings().copy(homeOfficeWeekdays = setOf(DayOfWeek.TUESDAY))
+        val days = DayMath.resolveYear(2026, emptyList(), preset, today = today)
+        val future = days.getValue(LocalDate.of(2026, 12, 15))
+        assertEquals(DisplayKind.HOMEOFFICE, future.display)
+        assertEquals(WorkPlace.GERMANY, future.outsidePlace)
+        assertTrue(future.presetHomeOffice)
+        assertTrue(future.explanations().any { it.contains("Vorbelegt als Homeoffice") })
+
+        val past = days.getValue(LocalDate.of(2026, 12, 1))
+        assertEquals(DisplayKind.BUERO, past.display)
+        assertFalse(past.presetHomeOffice)
+
+        val balances = DayMath.balances(2026, emptyList(), preset, today)
+        assertEquals(1, balances.germanyTaken)
+        assertEquals(3, balances.germanyPlanned)
+
+        val holiday = DayMath.resolveYear(
+            2026,
+            emptyList(),
+            settings().copy(homeOfficeWeekdays = setOf(DayOfWeek.FRIDAY)),
+            today = today,
+        ).getValue(LocalDate.of(2026, 12, 25))
+        assertEquals(DisplayKind.FEIERTAG, holiday.display)
+        assertFalse(holiday.presetHomeOffice)
+
+        val weekend = DayMath.resolveYear(
+            2026,
+            emptyList(),
+            settings().copy(homeOfficeWeekdays = setOf(DayOfWeek.SATURDAY)),
+            today = today,
+        ).getValue(LocalDate.of(2026, 12, 12))
+        assertEquals(DisplayKind.WOCHENENDE, weekend.display)
+
+        val vacationDay = LocalDate.of(2026, 12, 15)
+        val marked = DayMath.resolveYear(
+            2026,
+            listOf(MarkedDay(vacationDay, DayEntryType.URLAUB)),
+            preset,
+            today = today,
+        ).getValue(vacationDay)
+        assertEquals(DisplayKind.URLAUB, marked.display)
+        assertFalse(marked.presetHomeOffice)
+        assertEquals(null, marked.outsidePlace)
+
+        val excluded = DayMath.resolveYear(
+            2026,
+            emptyList(),
+            preset.copy(homeOfficeExcluded = setOf(vacationDay)),
+            today = today,
+        ).getValue(vacationDay)
+        assertEquals(DisplayKind.BUERO, excluded.display)
+        assertTrue(excluded.homeOfficeExcluded)
+        assertTrue(excluded.explanations().any { it.contains("aufgehoben") })
+
+        val bridges = DayMath.bridges(days.values, today)
+        assertTrue(bridges.isNotEmpty())
+    }
+
+    private fun assertDays(expected: Double, actual: Double) {
+        assertEquals(expected, actual, 0.0)
     }
 
     private fun ResolvedDay.explanations(): List<String> = DayMath.explanations(this, GermanState.RP)

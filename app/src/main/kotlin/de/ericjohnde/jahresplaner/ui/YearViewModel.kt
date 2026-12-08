@@ -65,9 +65,9 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         val marked = entries.mapNotNull { entity ->
             val type = runCatching { DayEntryType.valueOf(entity.type) }.getOrNull() ?: return@mapNotNull null
             val place = entity.place?.let { runCatching { WorkPlace.valueOf(it) }.getOrNull() }
-            MarkedDay(LocalDate.parse(entity.date), type, place, entity.minutes)
+            MarkedDay(LocalDate.parse(entity.date), type, place, entity.minutes, entity.halfDay)
         }
-        val days = DayMath.resolveYear(y, marked, settings, extra)
+        val days = DayMath.resolveYear(y, marked, settings, extra, today)
         YearUiState(
             year = y,
             month = m,
@@ -112,8 +112,9 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         selected.value = date
     }
 
-    fun saveEntry(date: LocalDate, type: DayEntryType, place: WorkPlace?, minutes: Int?) {
+    fun saveEntry(date: LocalDate, type: DayEntryType, place: WorkPlace?, minutes: Int?, halfDay: Boolean = false) {
         viewModelScope.launch {
+            if (type == DayEntryType.HOMEOFFICE) settingsRepository.allowHomeOffice(date)
             val tracksPlace = type == DayEntryType.HOMEOFFICE || type == DayEntryType.DIENSTREISE
             dao.upsert(
                 DayEntryEntity(
@@ -121,9 +122,21 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
                     type = type.name,
                     place = if (tracksPlace) (place ?: WorkPlace.GERMANY).name else null,
                     minutes = if (tracksPlace) minutes else null,
+                    halfDay = type == DayEntryType.URLAUB && halfDay,
                 ),
             )
         }
+    }
+
+    fun excludeHomeOffice(date: LocalDate) {
+        viewModelScope.launch {
+            dao.delete(date.toString())
+            settingsRepository.excludeHomeOffice(date)
+        }
+    }
+
+    fun allowHomeOffice(date: LocalDate) {
+        viewModelScope.launch { settingsRepository.allowHomeOffice(date) }
     }
 
     fun clearEntry(date: LocalDate) {
@@ -188,6 +201,10 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setPurchaseDays(days) }
     }
 
+    fun setHomeOfficeWeekdays(days: Set<DayOfWeek>) {
+        viewModelScope.launch { settingsRepository.setHomeOfficeWeekdays(days) }
+    }
+
     private fun initialState(): YearUiState {
         val settings = CalendarSettings(
             state = GermanState.RP,
@@ -195,7 +212,7 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
             vacationEntitlement = 26,
             vacationCarryover = 0,
         )
-        val days = DayMath.resolveYear(today.year, emptyList(), settings)
+        val days = DayMath.resolveYear(today.year, emptyList(), settings, today = today)
         return YearUiState(
             year = today.year,
             month = today.monthValue,

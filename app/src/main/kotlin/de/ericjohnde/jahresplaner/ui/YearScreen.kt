@@ -75,6 +75,8 @@ fun YearRoute(
         onOpenBridges = onOpenBridges,
         onSaveEntry = viewModel::saveEntry,
         onClearEntry = viewModel::clearEntry,
+        onExcludeHomeOffice = viewModel::excludeHomeOffice,
+        onAllowHomeOffice = viewModel::allowHomeOffice,
         onSchoolClosed = viewModel::setSchoolClosed,
     )
 }
@@ -88,8 +90,10 @@ fun YearScreen(
     onSelect: (LocalDate?) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenBridges: () -> Unit,
-    onSaveEntry: (LocalDate, de.ericjohnde.jahresplaner.core.DayEntryType, de.ericjohnde.jahresplaner.core.WorkPlace?, Int?) -> Unit,
+    onSaveEntry: (LocalDate, de.ericjohnde.jahresplaner.core.DayEntryType, de.ericjohnde.jahresplaner.core.WorkPlace?, Int?, Boolean) -> Unit,
     onClearEntry: (LocalDate) -> Unit,
+    onExcludeHomeOffice: (LocalDate) -> Unit,
+    onAllowHomeOffice: (LocalDate) -> Unit,
     onSchoolClosed: (LocalDate, Boolean) -> Unit,
 ) {
     val palette = LocalDayPalette.current
@@ -137,8 +141,12 @@ fun YearScreen(
         DaySheet(
             day = selected,
             state = state.settings.state,
-            onSave = { type, place, minutes -> onSaveEntry(selected.date, type, place, minutes) },
+            onSave = { type, place, minutes, halfDay ->
+                onSaveEntry(selected.date, type, place, minutes, halfDay)
+            },
             onClear = { onClearEntry(selected.date) },
+            onExcludeHomeOffice = { onExcludeHomeOffice(selected.date) },
+            onAllowHomeOffice = { onAllowHomeOffice(selected.date) },
             onSchoolClosed = { onSchoolClosed(selected.date, it) },
             onDismiss = { onSelect(null) },
         )
@@ -198,7 +206,7 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Resturlaub", style = MaterialTheme.typography.labelMedium)
                     Text(
-                        text = balances.vacationRemaining.toString(),
+                        text = DayMath.formatDays(balances.vacationRemaining),
                         style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
                         color = vacationColor,
                     )
@@ -213,7 +221,7 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
                 }
             }
             Text(
-                text = "Anspruch ${balances.vacationEntitlement} · Übertrag ${balances.vacationCarryover} · genommen ${balances.vacationTaken} · geplant ${balances.vacationPlanned}",
+                text = "Anspruch ${balances.vacationEntitlement} · Übertrag ${balances.vacationCarryover} · genommen ${DayMath.formatDays(balances.vacationTaken)} · geplant ${DayMath.formatDays(balances.vacationPlanned)}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
@@ -366,10 +374,10 @@ private fun DayCell(
     onClick: () -> Unit,
 ) {
     val fill = day.display.fill(palette)
-    val label = if (day.display == DisplayKind.KAUF) {
-        "Kauf"
-    } else {
-        day.entry?.short
+    val label = when {
+        day.display == DisplayKind.KAUF -> "Kauf"
+        day.halfDay && day.entry == de.ericjohnde.jahresplaner.core.DayEntryType.URLAUB -> "½"
+        else -> day.entry?.short
             ?: day.luxembourgHoliday?.short
             ?: day.bankHoliday?.short
             ?: if (day.display == DisplayKind.TEILZEIT) "Frei" else day.germanHoliday?.short
@@ -380,6 +388,7 @@ private fun DayCell(
         append(", ")
         append(label.ifBlank { if (day.display == DisplayKind.WOCHENENDE) "Wochenende" else "Arbeitstag" })
         if (day.bankHoliday != null) append(", Bankfeiertag")
+        if (day.halfDay) append(", halber Urlaub")
         if (day.purchasedVacation) append(", gekaufter Urlaub")
         if (day.schoolClosed) append(", Schule geschlossen")
     }

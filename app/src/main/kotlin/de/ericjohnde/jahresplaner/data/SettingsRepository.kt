@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import de.ericjohnde.jahresplaner.core.CalendarSettings
 import de.ericjohnde.jahresplaner.core.GermanState
@@ -26,6 +27,8 @@ class SettingsRepository(context: Context) {
     private val purchaseStartKey = stringPreferencesKey("vacation_purchase_start")
     private val purchaseDaysKey = intPreferencesKey("vacation_purchase_days")
     private val outsideLimitKey = intPreferencesKey("outside_day_limit")
+    private val homeOfficeWeekdaysKey = stringPreferencesKey("home_office_weekdays")
+    private val homeOfficeExcludedKey = stringSetPreferencesKey("home_office_excluded")
     private val flexHoursPerDayKey = intPreferencesKey("flex_hours_per_day")
 
     val preferences: Flow<Preferences> = dataStore.data
@@ -57,6 +60,15 @@ class SettingsRepository(context: Context) {
                 runCatching { LocalDate.parse(raw) }.getOrNull()
             },
             purchaseDays = (preferences[purchaseDaysKey] ?: 1).coerceIn(1, 20),
+            homeOfficeWeekdays = preferences[homeOfficeWeekdaysKey]
+                ?.split(',')
+                ?.mapNotNull { token -> runCatching { DayOfWeek.valueOf(token) }.getOrNull() }
+                ?.toSet()
+                ?: emptySet(),
+            homeOfficeExcluded = preferences[homeOfficeExcludedKey]
+                .orEmpty()
+                .mapNotNull { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() }
+                .toSet(),
         )
     }
 
@@ -110,5 +122,27 @@ class SettingsRepository(context: Context) {
 
     suspend fun setPurchaseDays(days: Int) {
         dataStore.edit { it[purchaseDaysKey] = days.coerceIn(1, 20) }
+    }
+
+    suspend fun setHomeOfficeWeekdays(days: Set<DayOfWeek>) {
+        dataStore.edit { prefs ->
+            prefs[homeOfficeWeekdaysKey] = days.sortedBy { it.value }.joinToString(",") { it.name }
+        }
+    }
+
+    suspend fun excludeHomeOffice(date: LocalDate) {
+        dataStore.edit { prefs ->
+            val current = prefs[homeOfficeExcludedKey].orEmpty()
+            prefs[homeOfficeExcludedKey] = current + date.toString()
+        }
+    }
+
+    suspend fun allowHomeOffice(date: LocalDate) {
+        dataStore.edit { prefs ->
+            val current = prefs[homeOfficeExcludedKey].orEmpty()
+            if (date.toString() in current) {
+                prefs[homeOfficeExcludedKey] = current - date.toString()
+            }
+        }
     }
 }

@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
                             onBridgeFreeDays = viewModel::setBridgeFreeDays,
                             onPurchaseStart = viewModel::setPurchaseStart,
                             onPurchaseDays = viewModel::setPurchaseDays,
+                            onHomeOfficeWeekdays = viewModel::setHomeOfficeWeekdays,
                         )
                     }
                     "bridges" -> {

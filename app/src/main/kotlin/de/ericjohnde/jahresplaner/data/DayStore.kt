@@ -18,6 +18,7 @@ data class DayEntryEntity(
     val type: String,
     val place: String? = null,
     val minutes: Int? = null,
+    val halfDay: Boolean = false,
 )
 
 @Entity(tableName = "school_closures")
@@ -51,7 +52,7 @@ interface SchoolClosureDao {
 
 @Database(
     entities = [DayEntryEntity::class, SchoolClosureEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -64,6 +65,12 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE day_entries ADD COLUMN place TEXT")
                 db.execSQL("ALTER TABLE day_entries ADD COLUMN minutes INTEGER")
                 db.execSQL("CREATE TABLE IF NOT EXISTS school_closures (date TEXT NOT NULL PRIMARY KEY)")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE day_entries ADD COLUMN halfDay INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

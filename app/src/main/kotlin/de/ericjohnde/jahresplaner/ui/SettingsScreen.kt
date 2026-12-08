@@ -70,6 +70,7 @@ fun SettingsScreen(
     onBridgeFreeDays: (Int) -> Unit,
     onPurchaseStart: (LocalDate?) -> Unit,
     onPurchaseDays: (Int) -> Unit,
+    onHomeOfficeWeekdays: (Set<DayOfWeek>) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -147,6 +148,30 @@ fun SettingsScreen(
                 "Fällt ein luxemburgischer Feiertag auf einen solchen Tag, bleibt das Urlaubskonto unberührt. Es entsteht ein Ausgleichstag, kein zusätzlicher Urlaubstag. Den nimmst du an einem Arbeitstag als Ausgleich.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            Text("Homeoffice ab heute", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Die gewählten Wochentage stehen ab heute als Homeoffice im Kalender. Das gilt für Arbeitstage ohne eigenen Eintrag und zählt als Tag in Deutschland. Feiertage und freie Tage bleiben aus. Einen einzelnen Tag hebst du im Kalender auf.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DayOfWeek.values().forEach { day ->
+                    val selected = day in state.settings.homeOfficeWeekdays
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val next = state.settings.homeOfficeWeekdays.toMutableSet()
+                            if (selected) next.remove(day) else next.add(day)
+                            onHomeOfficeWeekdays(next)
+                        },
+                        label = {
+                            Text(day.getDisplayName(TextStyle.SHORT, Locale.GERMAN))
+                        },
+                    )
+                }
+            }
             Text("Schulferien", style = MaterialTheme.typography.titleMedium)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

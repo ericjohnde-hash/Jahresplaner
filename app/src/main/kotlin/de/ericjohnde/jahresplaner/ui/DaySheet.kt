@@ -42,8 +42,10 @@ private val dayTitle = DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.
 fun DaySheet(
     day: ResolvedDay,
     state: GermanState,
-    onSave: (DayEntryType, WorkPlace?, Int?) -> Unit,
+    onSave: (DayEntryType, WorkPlace?, Int?, Boolean) -> Unit,
     onClear: () -> Unit,
+    onExcludeHomeOffice: () -> Unit,
+    onAllowHomeOffice: () -> Unit,
     onSchoolClosed: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -76,7 +78,11 @@ fun DaySheet(
                         selected = day.entry == type,
                         onClick = {
                             if (day.entry == type) {
-                                onClear()
+                                if (type == DayEntryType.HOMEOFFICE && day.homeOfficeRule) {
+                                    onExcludeHomeOffice()
+                                } else {
+                                    onClear()
+                                }
                             } else {
                                 val place = if (type == DayEntryType.HOMEOFFICE || type == DayEntryType.DIENSTREISE) {
                                     day.place ?: WorkPlace.GERMANY
@@ -84,10 +90,28 @@ fun DaySheet(
                                     null
                                 }
                                 val minutes = if (place != null) day.minutes else null
-                                onSave(type, place, minutes)
+                                onSave(type, place, minutes, false)
                             }
                         },
                         label = { Text(type.label) },
+                    )
+                }
+            }
+            if (day.entry == DayEntryType.URLAUB) {
+                Text("Umfang", style = MaterialTheme.typography.titleSmall)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = !day.halfDay,
+                        onClick = { onSave(DayEntryType.URLAUB, null, null, false) },
+                        label = { Text("Ganzer Tag") },
+                    )
+                    FilterChip(
+                        selected = day.halfDay,
+                        onClick = { onSave(DayEntryType.URLAUB, null, null, true) },
+                        label = { Text("Halber Tag") },
                     )
                 }
             }
@@ -100,7 +124,7 @@ fun DaySheet(
                     WorkPlace.entries.forEach { place ->
                         FilterChip(
                             selected = (day.place ?: WorkPlace.GERMANY) == place,
-                            onClick = { onSave(day.entry!!, place, day.minutes) },
+                            onClick = { onSave(day.entry!!, place, day.minutes, day.halfDay) },
                             label = { Text(place.label) },
                         )
                     }
@@ -111,7 +135,7 @@ fun DaySheet(
                         val digits = raw.filter { it.isDigit() }.take(4)
                         minutesText = digits
                         val minutes = digits.toIntOrNull()
-                        onSave(day.entry!!, day.place ?: WorkPlace.GERMANY, minutes)
+                        onSave(day.entry!!, day.place ?: WorkPlace.GERMANY, minutes, day.halfDay)
                     },
                     label = { Text("Minuten außerhalb Luxemburgs") },
                     supportingText = { Text("Leer heißt ganzer Tag. Unter 30 Minuten zählt der Tag nicht.") },
@@ -133,9 +157,15 @@ fun DaySheet(
                 }
                 Switch(checked = day.customSchoolClosure, onCheckedChange = onSchoolClosed)
             }
+            if (day.homeOfficeExcluded) {
+                TextButton(onClick = onAllowHomeOffice) {
+                    Text("Homeoffice-Vorbelegung wiederherstellen")
+                }
+            }
             if (day.entry != null) {
-                TextButton(onClick = onClear) {
-                    Text("Eintrag löschen")
+                val dismissPreset = day.entry == DayEntryType.HOMEOFFICE && day.homeOfficeRule
+                TextButton(onClick = { if (dismissPreset) onExcludeHomeOffice() else onClear() }) {
+                    Text(if (day.presetHomeOffice) "Vorbelegung aufheben" else "Eintrag löschen")
                 }
             }
         }
