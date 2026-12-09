@@ -221,11 +221,11 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
                 }
             }
             Text(
-                text = "Anspruch ${balances.vacationEntitlement} · Übertrag ${balances.vacationCarryover} · genommen ${DayMath.formatDays(balances.vacationTaken)} · geplant ${DayMath.formatDays(balances.vacationPlanned)}",
+                text = "Anspruch ${DayMath.formatDays(balances.vacationEntitlement)} · Übertrag ${DayMath.formatDays(balances.vacationCarryover)} · genommen ${DayMath.formatDays(balances.vacationTaken)} · geplant ${DayMath.formatDays(balances.vacationPlanned)}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                text = "Deutschland ${balances.germanyDays} · Drittstaat ${balances.thirdDays} · geplant ${balances.outsidePlanned} · Ausgleich offen ${balances.ausgleichOpen}",
+                text = "Deutschland ${balances.germanyDays} · Drittstaat ${balances.thirdDays} · geplant ${balances.outsidePlanned} · Ausgleich offen ${DayMath.formatDays(balances.ausgleichOpen)}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(

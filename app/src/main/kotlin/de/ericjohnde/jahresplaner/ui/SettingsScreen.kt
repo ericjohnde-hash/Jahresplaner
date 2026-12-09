@@ -60,8 +60,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onState: (GermanState) -> Unit,
     onPartTime: (Set<DayOfWeek>) -> Unit,
-    onEntitlement: (Int) -> Unit,
-    onCarryover: (Int) -> Unit,
+    onEntitlement: (Double) -> Unit,
+    onCarryover: (Double) -> Unit,
     onFlexHours: (Int) -> Unit,
     onFlexHoursPerDay: (Int) -> Unit,
     onOutsideLimit: (Int) -> Unit,
@@ -122,7 +122,7 @@ fun SettingsScreen(
             }
             Text("Keine Arbeitstage", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Samstag und Sonntag sind voreingestellt. Markiere weitere Tage, die dein Vertrag frei lässt, etwa einen Teilzeittag. Diese Tage mindern keinen Urlaub.",
+                "Samstag und Sonntag sind voreingestellt. Markiere weitere Tage, die dein Vertrag frei lässt. Weniger als fünf Arbeitstage kürzen Urlaub und Ersatztage im selben Verhältnis. Vier Arbeitstage sind 80 Prozent.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             FlowRow(
@@ -145,7 +145,7 @@ fun SettingsScreen(
                 }
             }
             Text(
-                "Fällt ein luxemburgischer Feiertag auf einen solchen Tag, bleibt das Urlaubskonto unberührt. Es entsteht ein Ausgleichstag, kein zusätzlicher Urlaubstag. Den nimmst du an einem Arbeitstag als Ausgleich.",
+                "Ersatztage sind die luxemburgischen Feiertage auf Samstag oder Sonntag. Die App zählt sie und kürzt sie mit demselben Teilzeitanteil. Ein Feiertag auf einem zusätzlichen freien Wochentag mindert den Urlaub nicht und legt keinen weiteren Ersatztag an. Genommene Ersatztage trägst du an einem Arbeitstag als Ausgleich ein.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text("Homeoffice ab heute", style = MaterialTheme.typography.titleMedium)
@@ -195,15 +195,33 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text("Urlaub ${state.year}", style = MaterialTheme.typography.titleMedium)
-            NumberField(
-                label = "Anspruch",
+            DayAmountField(
+                label = "Anspruch bei fünf Arbeitstagen",
                 value = state.settings.vacationEntitlement,
                 onValue = onEntitlement,
             )
-            NumberField(
+            DayAmountField(
                 label = "Übertrag aus dem Vorjahr",
                 value = state.settings.vacationCarryover,
                 onValue = onCarryover,
+            )
+            val workdays = DayMath.weeklyWorkdays(state.settings.partTimeOff)
+            val effectiveLeave = DayMath.scaleByWorkdays(state.settings.vacationEntitlement, state.settings.partTimeOff)
+            Text(
+                if (workdays < 5) {
+                    "Bei $workdays Arbeitstagen sind das ${workdays * 20} Prozent. Aus ${DayMath.formatDays(state.settings.vacationEntitlement)} Tagen werden ${DayMath.formatDays(effectiveLeave)}."
+                } else {
+                    "Fünf oder mehr Arbeitstage, der Anspruch gilt unverändert."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Voreingestellt sind 26 Tage, der gesetzliche Mindesturlaub in Luxemburg. Halbe Tage schreibst du mit Komma, zum Beispiel 35,5.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Bankentarif 2024 bis 2026, nur wenn dein Vertrag darunter fällt: Zum Grundurlaub kommt ein Alterszuschlag nach dem Geburtsjahr. Von 45 bis 49 Jahren ist das 1 Tag, von 50 bis 54 Jahren 2,5 Tage, ab 55 Jahren 3,5 Tage. Dazu 8,5 Ruhetage. Beides addierst du zum Anspruch, eine eigene Option gibt es dafür nicht. Beispiel ab 45 Jahren: 27 plus 8,5 ergibt 35,5. Die Ersatztage lässt du weg, die zählt der Kalender und kürzt sie bei Teilzeit mit.",
+                style = MaterialTheme.typography.bodyMedium,
             )
             Text("Urlaubskauf", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -242,7 +260,7 @@ fun SettingsScreen(
                 onValue = onFlexHoursPerDay,
             )
             Text(
-                "Der Anspruch ist mit 26 Tagen voreingestellt, das ist der gesetzliche Mindesturlaub in Luxemburg. Passe ihn an deinen Vertrag an. Gemeindliche Feiertage fehlen hier, etwa Mariä Himmelfahrt in Teilen Bayerns. Die trägst du selbst als Gleittag ein.",
+                "Gemeindliche Feiertage fehlen hier, etwa Mariä Himmelfahrt in Teilen Bayerns. Die trägst du selbst als Gleittag ein.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             )
@@ -393,6 +411,45 @@ private fun PurchaseDayMenu(selected: Int, onSelect: (Int) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun DayAmountField(label: String, value: Double, onValue: (Double) -> Unit) {
+    var text by remember(value) { mutableStateOf(DayMath.formatDays(value)) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { raw ->
+            val cleaned = sanitizeDayAmount(raw)
+            text = cleaned
+            if (!cleaned.endsWith(",") && !cleaned.endsWith(".")) {
+                parseDayAmount(cleaned)?.let(onValue)
+            }
+        },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+private fun sanitizeDayAmount(raw: String): String {
+    val filtered = raw.filter { it.isDigit() || it == ',' || it == '.' }
+    val separator = filtered.indexOfFirst { it == ',' || it == '.' }
+    if (separator < 0) return filtered.take(3)
+    val whole = filtered.substring(0, separator).filter { it.isDigit() }.take(3)
+    val fraction = filtered.substring(separator + 1).filter { it.isDigit() }.take(1)
+    val mark = if (filtered[separator] == '.') "." else ","
+    val kept = if (fraction == "5") "5" else ""
+    return "$whole$mark$kept"
+}
+
+private fun parseDayAmount(raw: String): Double? {
+    val normalized = raw.trim().replace(',', '.')
+    if (normalized.isEmpty() || normalized == ".") return 0.0
+    val number = normalized.removeSuffix(".").toDoubleOrNull() ?: return null
+    val tenths = kotlin.math.round(number * 10.0).toInt()
+    if (tenths % 5 != 0) return null
+    return tenths.coerceIn(0, 3660) / 10.0
 }
 
 @Composable

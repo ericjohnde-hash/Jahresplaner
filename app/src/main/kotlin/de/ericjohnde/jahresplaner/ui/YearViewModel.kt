@@ -158,12 +158,12 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsRepository.setPartTimeOff(days) }
     }
 
-    fun setEntitlement(days: Int) {
+    fun setEntitlement(days: Double) {
         val selectedYear = year.value
         viewModelScope.launch { settingsRepository.setEntitlement(selectedYear, days) }
     }
 
-    fun setCarryover(days: Int) {
+    fun setCarryover(days: Double) {
         val selectedYear = year.value
         viewModelScope.launch { settingsRepository.setCarryover(selectedYear, days) }
     }
@@ -209,8 +209,8 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
         val settings = CalendarSettings(
             state = GermanState.RP,
             partTimeOff = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
-            vacationEntitlement = 26,
-            vacationCarryover = 0,
+            vacationEntitlement = 26.0,
+            vacationCarryover = 0.0,
         )
         val days = DayMath.resolveYear(today.year, emptyList(), settings, today = today)
         return YearUiState(

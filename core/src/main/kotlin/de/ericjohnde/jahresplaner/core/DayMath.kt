@@ -38,8 +38,8 @@ enum class DisplayKind {
 data class CalendarSettings(
     val state: GermanState,
     val partTimeOff: Set<DayOfWeek>,
-    val vacationEntitlement: Int,
-    val vacationCarryover: Int,
+    val vacationEntitlement: Double,
+    val vacationCarryover: Double,
     val flexHours: Int = 0,
     val flexHoursPerDay: Int = 8,
     val outsideDayLimit: Int = 34,
@@ -90,11 +90,11 @@ data class ResolvedDay(
 )
 
 data class YearBalances(
-    val vacationEntitlement: Int,
-    val vacationCarryover: Int,
+    val vacationEntitlement: Double,
+    val vacationCarryover: Double,
     val vacationTaken: Double,
     val vacationPlanned: Double,
-    val ausgleichOwed: Int,
+    val ausgleichOwed: Double,
     val ausgleichTaken: Int,
     val ausgleichPlanned: Int,
     val germanyTaken: Int,
@@ -112,7 +112,7 @@ data class YearBalances(
     val vacationRemaining: Double
         get() = vacationEntitlement + vacationCarryover - vacationTaken - vacationPlanned
 
-    val ausgleichOpen: Int
+    val ausgleichOpen: Double
         get() = ausgleichOwed - ausgleichTaken - ausgleichPlanned
 
     val germanyDays: Int
@@ -152,12 +152,26 @@ object DayMath {
         return cells.chunked(7)
     }
 
+    fun weeklyWorkdays(partTimeOff: Set<DayOfWeek>): Int =
+        (DayOfWeek.values().size - partTimeOff.size).coerceIn(0, 5)
+
+    /** Anteil an einer Fünftagewoche. Vier Arbeitstage sind 0,8. Mehr als fünf erhöht den Anteil nicht. */
+    fun workdayShare(partTimeOff: Set<DayOfWeek>): Double = weeklyWorkdays(partTimeOff) / 5.0
+
+    fun scaleByWorkdays(days: Double, partTimeOff: Set<DayOfWeek>): Double {
+        val tenths = kotlin.math.round(days * 10.0).toInt()
+        return tenths * weeklyWorkdays(partTimeOff) / 50.0
+    }
+
     fun formatDays(value: Double): String {
-        val halves = kotlin.math.round(value * 2.0).toInt()
-        val negative = halves < 0
-        val abs = kotlin.math.abs(halves)
-        val body = if (abs % 2 == 0) "${abs / 2}" else "${abs / 2},5"
-        return if (negative) "-$body" else body
+        val negative = value < -0.001
+        val tenths = kotlin.math.round(kotlin.math.abs(value) * 10.0).toInt()
+        val body = when {
+            tenths % 10 == 0 -> (tenths / 10).toString()
+            tenths % 10 == 5 -> "${tenths / 10},5"
+            else -> "${tenths / 10},${tenths % 10}"
+        }
+        return if (negative && tenths != 0) "-$body" else body
     }
 
     fun resolveYear(
@@ -309,15 +323,16 @@ object DayMath {
                 flexHoursUsed += day.consumesFlexHours
             }
         }
-        val owed = days.values.count { day ->
-            day.luxembourgHoliday != null && !day.contractWorkday
+        val weekendHolidays = days.values.count { day ->
+            day.luxembourgHoliday != null &&
+                (day.date.dayOfWeek == DayOfWeek.SATURDAY || day.date.dayOfWeek == DayOfWeek.SUNDAY)
         }
         return YearBalances(
-            vacationEntitlement = settings.vacationEntitlement,
+            vacationEntitlement = scaleByWorkdays(settings.vacationEntitlement, settings.partTimeOff),
             vacationCarryover = settings.vacationCarryover,
             vacationTaken = vacationTakenHalves / 2.0,
             vacationPlanned = vacationPlannedHalves / 2.0,
-            ausgleichOwed = owed,
+            ausgleichOwed = scaleByWorkdays(weekendHolidays.toDouble(), settings.partTimeOff),
             ausgleichTaken = ausgleichTaken,
             ausgleichPlanned = ausgleichPlanned,
             germanyTaken = germanyTaken,
@@ -404,9 +419,9 @@ object DayMath {
             val partTimeWeekday = day.date.dayOfWeek != DayOfWeek.SATURDAY &&
                 day.date.dayOfWeek != DayOfWeek.SUNDAY
             lines += if (partTimeWeekday) {
-                "Der Feiertag fällt auf einen freien Teilzeittag. Er mindert den Urlaub nicht und legt keinen Urlaubstag drauf. Es entsteht ein Ausgleichstag."
+                "Der Feiertag fällt auf einen freien Teilzeittag. Er mindert den Urlaub nicht und legt keinen weiteren Ersatztag an. Der Teilzeitanteil steckt in den Ersatztagen des Jahres."
             } else {
-                "Der Feiertag fällt auf einen vertraglich freien Tag. Er mindert den Urlaub nicht. Es entsteht ein Ausgleichstag."
+                "Der Feiertag fällt auf einen Samstag oder Sonntag. Er mindert den Urlaub nicht und zählt bei den Ersatztagen."
             }
         } else if (lu != null && day.entry == null) {
             lines += "Der Tag ist frei und mindert den Urlaub nicht."

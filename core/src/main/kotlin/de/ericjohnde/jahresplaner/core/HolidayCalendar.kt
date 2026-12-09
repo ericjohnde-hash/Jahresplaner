@@ -14,9 +14,10 @@ data class Holiday(
  * Gesetzliche Feiertage.
  *
  * Luxemburg: die elf Tage aus Art. L. 232-2 Code du travail. Karfreitag ist dort
- * kein gesetzlicher Feiertag. Fällt ein Feiertag auf einen vertraglich freien Tag,
- * auch auf einen freien Teilzeittag, bleibt der Jahresurlaub unberührt und
- * [DayMath] zählt einen Ausgleichstag.
+ * kein gesetzlicher Feiertag. Fällt ein Feiertag auf Samstag oder Sonntag, zählt
+ * [DayMath] ihn als Ersatztag und kürzt die Summe bei Teilzeit. Ein Feiertag auf
+ * einem zusätzlichen freien Wochentag mindert den Urlaub nicht und legt keinen
+ * weiteren Ersatztag an.
  *
  * Deutschland: die bundesweiten Feiertage plus die landesweiten. Gemeindliche
  * Feiertage fehlen, darunter Mariä Himmelfahrt in Teilen Bayerns, Fronleichnam

@@ -48,8 +48,8 @@ class SettingsRepository(context: Context) {
         return CalendarSettings(
             state = state,
             partTimeOff = partTimeOff,
-            vacationEntitlement = preferences[intPreferencesKey("entitlement_$year")] ?: 26,
-            vacationCarryover = preferences[intPreferencesKey("carryover_$year")] ?: 0,
+            vacationEntitlement = dayAmount(preferences, "entitlement_halves_$year", "entitlement_$year", 26),
+            vacationCarryover = dayAmount(preferences, "carryover_halves_$year", "carryover_$year", 0),
             flexHours = preferences[intPreferencesKey("flex_hours_$year")] ?: 0,
             flexHoursPerDay = preferences[flexHoursPerDayKey] ?: 8,
             outsideDayLimit = preferences[outsideLimitKey] ?: 34,
@@ -82,12 +82,18 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    suspend fun setEntitlement(year: Int, days: Int) {
-        dataStore.edit { it[intPreferencesKey("entitlement_$year")] = days.coerceIn(0, 366) }
+    suspend fun setEntitlement(year: Int, days: Double) {
+        dataStore.edit { prefs ->
+            prefs[intPreferencesKey("entitlement_halves_$year")] = dayHalves(days)
+            prefs.remove(intPreferencesKey("entitlement_$year"))
+        }
     }
 
-    suspend fun setCarryover(year: Int, days: Int) {
-        dataStore.edit { it[intPreferencesKey("carryover_$year")] = days.coerceIn(0, 366) }
+    suspend fun setCarryover(year: Int, days: Double) {
+        dataStore.edit { prefs ->
+            prefs[intPreferencesKey("carryover_halves_$year")] = dayHalves(days)
+            prefs.remove(intPreferencesKey("carryover_$year"))
+        }
     }
 
     suspend fun setFlexHours(year: Int, hours: Int) {
@@ -119,6 +125,21 @@ class SettingsRepository(context: Context) {
             if (date == null) prefs.remove(purchaseStartKey) else prefs[purchaseStartKey] = date.toString()
         }
     }
+
+    private fun dayAmount(
+        preferences: Preferences,
+        halvesName: String,
+        legacyName: String,
+        defaultDays: Int,
+    ): Double {
+        preferences[intPreferencesKey(halvesName)]?.let { halves ->
+            return halves.coerceIn(0, 732) / 2.0
+        }
+        return (preferences[intPreferencesKey(legacyName)] ?: defaultDays).toDouble()
+    }
+
+    private fun dayHalves(days: Double): Int =
+        kotlin.math.round(days.coerceIn(0.0, 366.0) * 2.0).toInt()
 
     suspend fun setPurchaseDays(days: Int) {
         dataStore.edit { it[purchaseDaysKey] = days.coerceIn(1, 20) }

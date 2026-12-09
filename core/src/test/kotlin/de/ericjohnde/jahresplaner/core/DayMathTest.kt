@@ -14,8 +14,8 @@ class DayMathTest {
     private fun settings(
         state: GermanState = GermanState.RP,
         off: Set<DayOfWeek> = weekdaysOff,
-        entitlement: Int = 26,
-        carryover: Int = 2,
+        entitlement: Double = 26.0,
+        carryover: Double = 2.0,
     ) = CalendarSettings(state, off, entitlement, carryover)
 
     @Test
@@ -105,10 +105,12 @@ class DayMathTest {
             today,
         )
         assertDays(0.0, marked.vacationPlanned)
-        assertEquals(6, marked.ausgleichOwed)
+        assertDays(4.0, marked.ausgleichOwed)
+        assertDays(20.8, marked.vacationEntitlement)
 
         val fullTime = DayMath.balances(2027, emptyList(), settings(), today)
-        assertEquals(5, fullTime.ausgleichOwed)
+        assertDays(5.0, fullTime.ausgleichOwed)
+        assertDays(26.0, fullTime.vacationEntitlement)
 
         val day = DayMath.resolveYear(2027, emptyList(), partTime).getValue(nationalDay)
         assertFalse(day.contractWorkday)
@@ -116,14 +118,14 @@ class DayMathTest {
         val lines = day.explanations()
         assertTrue(lines.any { it.contains("Teilzeittag") })
         assertTrue(lines.any { it.contains("mindert den Urlaub nicht") })
-        assertTrue(lines.any { it.contains("Ausgleichstag") })
+        assertTrue(lines.any { it.contains("keinen weiteren Ersatztag") })
     }
 
     @Test
     fun compensatoryDaysFollowContractFreeLuxembourgHolidays() {
         val balances = DayMath.balances(2027, emptyList(), settings(), today)
-        assertEquals(5, balances.ausgleichOwed)
-        assertEquals(5, balances.ausgleichOpen)
+        assertDays(5.0, balances.ausgleichOwed)
+        assertDays(5.0, balances.ausgleichOpen)
 
         val taken = DayMath.balances(
             2027,
@@ -135,7 +137,7 @@ class DayMathTest {
             today,
         )
         assertEquals(1, taken.ausgleichPlanned)
-        assertEquals(4, taken.ausgleichOpen)
+        assertDays(4.0, taken.ausgleichOpen)
     }
 
     @Test
@@ -241,7 +243,7 @@ class DayMathTest {
             today,
         )
         assertDays(1.0, balances.vacationPlanned)
-        assertEquals(5, balances.ausgleichOwed)
+        assertDays(5.0, balances.ausgleichOwed)
 
         val fridayOff = DayMath.balances(
             2027,
@@ -249,7 +251,7 @@ class DayMathTest {
             on.copy(partTimeOff = weekdaysOff + DayOfWeek.FRIDAY),
             today,
         )
-        assertEquals(6, fridayOff.ausgleichOwed)
+        assertDays(4.0, fridayOff.ausgleichOwed)
 
         val year = DayMath.resolveYear(2027, emptyList(), on)
         val friday = year.getValue(goodFriday)
@@ -272,7 +274,7 @@ class DayMathTest {
         val today2023 = LocalDate.of(2023, 1, 1)
         val off = DayMath.balances(2023, emptyList(), settings().copy(bankHolidays = false), today2023)
         val on = DayMath.balances(2023, emptyList(), settings().copy(bankHolidays = true), today2023)
-        assertEquals(off.ausgleichOwed, on.ausgleichOwed)
+        assertDays(off.ausgleichOwed, on.ausgleichOwed)
         val eve = DayMath.resolveYear(2023, emptyList(), settings().copy(bankHolidays = true))
             .getValue(LocalDate.of(2023, 12, 24))
         assertEquals(DayOfWeek.SUNDAY, eve.date.dayOfWeek)
@@ -312,7 +314,7 @@ class DayMathTest {
         val bought = settings().copy(purchaseStart = start, purchaseDays = 3)
         val plain = DayMath.balances(2027, emptyList(), settings(), today)
         val balances = DayMath.balances(2027, emptyList(), bought, today)
-        assertEquals(plain.vacationEntitlement, balances.vacationEntitlement)
+        assertDays(plain.vacationEntitlement, balances.vacationEntitlement)
         assertDays(plain.vacationRemaining, balances.vacationRemaining)
         assertDays(0.0, balances.vacationPlanned)
         assertEquals(3, balances.purchaseDays)
@@ -449,6 +451,23 @@ class DayMathTest {
         assertEquals("25,5", DayMath.formatDays(25.5))
         assertEquals("26", DayMath.formatDays(26.0))
         assertEquals("-0,5", DayMath.formatDays(-0.5))
+        assertEquals("21,6", DayMath.formatDays(21.6))
+        assertEquals("20,8", DayMath.formatDays(20.8))
+    }
+
+    @Test
+    fun partTimeScalesEnteredLeaveAndWeekendReplacementDays() {
+        val mondayOff = settings(
+            off = weekdaysOff + DayOfWeek.MONDAY,
+            entitlement = 35.5,
+            carryover = 0.0,
+        )
+        val balances = DayMath.balances(2027, emptyList(), mondayOff, today)
+        assertEquals(4, DayMath.weeklyWorkdays(mondayOff.partTimeOff))
+        assertDays(0.8, DayMath.workdayShare(mondayOff.partTimeOff))
+        assertDays(28.4, balances.vacationEntitlement)
+        assertDays(4.0, balances.ausgleichOwed)
+        assertDays(28.4, balances.vacationRemaining)
     }
 
     @Test
@@ -512,7 +531,7 @@ class DayMathTest {
     }
 
     private fun assertDays(expected: Double, actual: Double) {
-        assertEquals(expected, actual, 0.0)
+        assertEquals(expected, actual, 0.001)
     }
 
     private fun ResolvedDay.explanations(): List<String> = DayMath.explanations(this, GermanState.RP)
