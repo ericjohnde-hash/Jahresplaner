@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.DisplayKind
+import de.ericjohnde.jahresplaner.core.MojouHours
+import de.ericjohnde.jahresplaner.core.MojouMapper
 import de.ericjohnde.jahresplaner.core.ResolvedDay
 import de.ericjohnde.jahresplaner.ui.theme.DayPalette
 import de.ericjohnde.jahresplaner.ui.theme.LocalDayPalette
@@ -124,6 +126,13 @@ fun YearScreen(
                 onPrevious = { onShiftYear(-1) },
                 onNext = { onShiftYear(1) },
             )
+            state.importMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             BalanceCard(state, onOpenBridges)
             MonthPager(
                 state = state,
@@ -140,6 +149,7 @@ fun YearScreen(
     if (selected != null) {
         DaySheet(
             day = selected,
+            imported = state.importedDays[selected.date],
             state = state.settings.state,
             onSave = { type, place, minutes, halfDay ->
                 onSaveEntry(selected.date, type, place, minutes, halfDay)
@@ -224,10 +234,24 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
                 text = "Anspruch ${DayMath.formatDays(balances.vacationEntitlement)} · Übertrag ${DayMath.formatDays(balances.vacationCarryover)} · Ersatztage ${DayMath.formatDays(balances.replacementDays)} · genommen ${DayMath.formatDays(balances.vacationTaken)} · geplant ${DayMath.formatDays(balances.vacationPlanned)}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            val quotaPercent = MojouMapper.quotaPercent(balances.germanyDays, balances.outsideDayLimit)
             Text(
-                text = "Deutschland ${balances.germanyDays} · Drittstaat ${balances.thirdDays} · geplant ${balances.outsidePlanned} · Quote ${state.settings.outsideQuota.label}",
+                text = "Deutschland ${balances.germanyDays} von ${balances.outsideDayLimit} ($quotaPercent %) · Drittstaat ${balances.thirdDays} · geplant ${balances.outsidePlanned} · Quote ${state.settings.outsideQuota.label}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            val overtime = state.overtime
+            if (overtime?.balanceMinutes != null) {
+                val asOf = overtime.asOf?.format(DateTimeFormatter.ofPattern("d.M.", Locale.GERMAN))
+                Text(
+                    text = buildString {
+                        append("Überstunden ${MojouHours.format(overtime.balanceMinutes)}")
+                        if (asOf != null) append(" Stand $asOf")
+                        overtime.overtimeAvailableMinutes?.let { append(" · TU ${MojouHours.format(it)}") }
+                        append(" · Journal ${overtime.germanyDays} DE")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Text(
                 text = "Gleitzeit ${balances.flexHoursRemaining} h · Gleittage ${balances.flexDays}",
                 style = MaterialTheme.typography.bodySmall,

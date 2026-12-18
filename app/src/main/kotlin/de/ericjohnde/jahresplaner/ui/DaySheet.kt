@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import de.ericjohnde.jahresplaner.core.DayEntryType
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
+import de.ericjohnde.jahresplaner.core.MojouDay
+import de.ericjohnde.jahresplaner.core.MojouHours
+import de.ericjohnde.jahresplaner.core.MojouMapper
 import de.ericjohnde.jahresplaner.core.ResolvedDay
 import de.ericjohnde.jahresplaner.core.WorkPlace
 import java.time.format.DateTimeFormatter
@@ -41,6 +44,7 @@ private val dayTitle = DateTimeFormatter.ofPattern("EEEE, d. MMMM yyyy", Locale.
 @Composable
 fun DaySheet(
     day: ResolvedDay,
+    imported: MojouDay? = null,
     state: GermanState,
     onSave: (DayEntryType, WorkPlace?, Int?, Boolean) -> Unit,
     onClear: () -> Unit,
@@ -68,6 +72,23 @@ fun DaySheet(
             )
             DayMath.explanations(day, state).forEach { line ->
                 Text(text = line, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (imported != null) {
+                Text("Interflex", style = MaterialTheme.typography.titleSmall)
+                imported.absenceReason?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                MojouMapper.punchLabel(imported)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                Text(
+                    buildString {
+                        append("Soll ${MojouHours.format(imported.targetMinutes)}")
+                        append(" · Ist ${MojouHours.format(imported.actualMinutes)}")
+                        append(" · Pause ${MojouHours.format(imported.pauseMinutes)}")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "Tagessaldo ${MojouHours.format(imported.dayBalanceMinutes)} · Saldo ${MojouHours.format(imported.balanceMinutes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

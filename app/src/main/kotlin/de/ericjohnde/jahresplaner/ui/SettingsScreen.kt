@@ -74,6 +74,8 @@ fun SettingsScreen(
     onHomeOfficeWeekdays: (Set<DayOfWeek>) -> Unit,
     onOutsideQuota: (OutsideQuota) -> Unit,
     onCarryoverDeadline: (Int, Int) -> Unit,
+    onImportFile: () -> Unit = {},
+    onDismissImportMessage: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -98,6 +100,20 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            Text("Interflex-Journal", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Die App liest das Monatsjournal (mojoudata.html). Fehlgründe wie Urlaub, Krankheit, Gleittag und Home Office De* werden nur auf leere Kalendertage gelegt. Deine bisherigen Einträge bleiben. Überstunden kommen aus der Spalte Saldo, die Deutschlandquote aus Home Office De* plus den übrigen Tagen in Deutschland.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = onImportFile) {
+                Text("Journaldatei wählen")
+            }
+            state.importMessage?.let { message ->
+                Text(message, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onDismissImportMessage) {
+                    Text("Hinweis schließen")
+                }
+            }
             Text(
                 "Feiertage am Arbeitsort sind die luxemburgischen. Feiertage deines Bundeslands werden markiert. Liegt so ein Tag nicht auch in Luxemburg, bleibt er ein Arbeitstag.",
                 style = MaterialTheme.typography.bodyMedium,
