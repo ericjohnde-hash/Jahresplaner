@@ -38,13 +38,14 @@ class MainActivity : ComponentActivity() {
                             onCarryover = viewModel::setCarryover,
                             onFlexHours = viewModel::setFlexHours,
                             onFlexHoursPerDay = viewModel::setFlexHoursPerDay,
-                            onOutsideLimit = viewModel::setOutsideDayLimit,
                             onSchoolInLuxembourg = viewModel::setSchoolInLuxembourg,
                             onBankHolidays = viewModel::setBankHolidays,
                             onBridgeFreeDays = viewModel::setBridgeFreeDays,
                             onPurchaseStart = viewModel::setPurchaseStart,
                             onPurchaseDays = viewModel::setPurchaseDays,
                             onHomeOfficeWeekdays = viewModel::setHomeOfficeWeekdays,
+                            onOutsideQuota = viewModel::setOutsideQuota,
+                            onCarryoverDeadline = viewModel::setCarryoverDeadline,
                         )
                     }
                     "bridges" -> {

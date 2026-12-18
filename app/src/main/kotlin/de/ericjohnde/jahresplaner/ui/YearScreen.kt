@@ -221,17 +221,30 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
                 }
             }
             Text(
-                text = "Anspruch ${DayMath.formatDays(balances.vacationEntitlement)} · Übertrag ${DayMath.formatDays(balances.vacationCarryover)} · genommen ${DayMath.formatDays(balances.vacationTaken)} · geplant ${DayMath.formatDays(balances.vacationPlanned)}",
+                text = "Anspruch ${DayMath.formatDays(balances.vacationEntitlement)} · Übertrag ${DayMath.formatDays(balances.vacationCarryover)} · Ersatztage ${DayMath.formatDays(balances.replacementDays)} · genommen ${DayMath.formatDays(balances.vacationTaken)} · geplant ${DayMath.formatDays(balances.vacationPlanned)}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                text = "Deutschland ${balances.germanyDays} · Drittstaat ${balances.thirdDays} · geplant ${balances.outsidePlanned} · Ausgleich offen ${DayMath.formatDays(balances.ausgleichOpen)}",
+                text = "Deutschland ${balances.germanyDays} · Drittstaat ${balances.thirdDays} · geplant ${balances.outsidePlanned} · Quote ${state.settings.outsideQuota.label}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
                 text = "Gleitzeit ${balances.flexHoursRemaining} h · Gleittage ${balances.flexDays}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (balances.carryoverExpired > 0) {
+                Text(
+                    "${DayMath.formatDays(balances.carryoverExpired)} Übertragstage sind am ${balances.carryoverDeadline.format(DateTimeFormatter.ofPattern("d. MMM", Locale.GERMAN))} verfallen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            } else if (balances.vacationCarryover > 0 && balances.carryoverUnplanned > 0) {
+                Text(
+                    "Noch ${DayMath.formatDays(balances.carryoverUnplanned)} Übertragtage bis zum ${balances.carryoverDeadline.format(DateTimeFormatter.ofPattern("d. MMM", Locale.GERMAN))} planen, sonst verfallen sie.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
             if (state.settings.purchaseStart != null) {
                 Text(
                     text = "Urlaubskauf ${balances.purchaseTaken + balances.purchasePlanned} von ${balances.purchaseDays} · geplant ${balances.purchasePlanned}",
@@ -376,7 +389,11 @@ private fun DayCell(
     val fill = day.display.fill(palette)
     val label = when {
         day.display == DisplayKind.KAUF -> "Kauf"
-        day.halfDay && day.entry == de.ericjohnde.jahresplaner.core.DayEntryType.URLAUB -> "½"
+        day.halfDay &&
+            (day.entry == de.ericjohnde.jahresplaner.core.DayEntryType.URLAUB ||
+                day.entry == de.ericjohnde.jahresplaner.core.DayEntryType.AUSGLEICH) -> "½"
+        day.entry == de.ericjohnde.jahresplaner.core.DayEntryType.AUSGLEICH ->
+            de.ericjohnde.jahresplaner.core.DayEntryType.URLAUB.short
         else -> day.entry?.short
             ?: day.luxembourgHoliday?.short
             ?: day.bankHoliday?.short
@@ -470,7 +487,6 @@ private fun Legend(palette: DayPalette, bankHolidays: Boolean, purchase: Boolean
         LegendItem("Feiertag", palette.holiday, palette.ink)
         if (bankHolidays) LegendItem("Bank", palette.bank, palette.ink)
         if (purchase) LegendItem("Kauf", palette.purchase, palette.ink)
-        LegendItem("Ausgleich", palette.ausgleich, palette.ink)
         LegendItem("Homeoffice", palette.home, palette.ink)
         LegendItem("Reise", palette.trip, palette.ink)
         LegendItem("Schule", palette.school, palette.ink)
@@ -498,7 +514,7 @@ private fun DisplayKind.fill(palette: DayPalette): Color = when (this) {
     DisplayKind.BANK -> palette.bank
     DisplayKind.KAUF -> palette.purchase
     DisplayKind.URLAUB -> palette.vacation
-    DisplayKind.AUSGLEICH -> palette.ausgleich
+    DisplayKind.AUSGLEICH -> palette.vacation
     DisplayKind.HOMEOFFICE -> palette.home
     DisplayKind.DIENSTREISE -> palette.trip
     DisplayKind.GLEITTAG -> palette.flex

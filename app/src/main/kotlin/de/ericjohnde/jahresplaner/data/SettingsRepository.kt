@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import de.ericjohnde.jahresplaner.core.CalendarSettings
 import de.ericjohnde.jahresplaner.core.GermanState
+import de.ericjohnde.jahresplaner.core.OutsideQuota
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
@@ -27,6 +28,9 @@ class SettingsRepository(context: Context) {
     private val purchaseStartKey = stringPreferencesKey("vacation_purchase_start")
     private val purchaseDaysKey = intPreferencesKey("vacation_purchase_days")
     private val outsideLimitKey = intPreferencesKey("outside_day_limit")
+    private val outsideQuotaKey = stringPreferencesKey("outside_quota")
+    private val carryoverUntilMonthKey = intPreferencesKey("carryover_until_month")
+    private val carryoverUntilDayKey = intPreferencesKey("carryover_until_day")
     private val homeOfficeWeekdaysKey = stringPreferencesKey("home_office_weekdays")
     private val homeOfficeExcludedKey = stringSetPreferencesKey("home_office_excluded")
     private val flexHoursPerDayKey = intPreferencesKey("flex_hours_per_day")
@@ -53,6 +57,11 @@ class SettingsRepository(context: Context) {
             flexHours = preferences[intPreferencesKey("flex_hours_$year")] ?: 0,
             flexHoursPerDay = preferences[flexHoursPerDayKey] ?: 8,
             outsideDayLimit = preferences[outsideLimitKey] ?: 34,
+            outsideQuota = preferences[outsideQuotaKey]
+                ?.let { token -> runCatching { OutsideQuota.valueOf(token) }.getOrNull() }
+                ?: OutsideQuota.TAX_34,
+            carryoverUntilMonth = (preferences[carryoverUntilMonthKey] ?: 3).coerceIn(1, 12),
+            carryoverUntilDay = (preferences[carryoverUntilDayKey] ?: 31).coerceIn(1, 31),
             schoolInLuxembourg = preferences[schoolInLuxembourgKey] ?: false,
             bankHolidays = preferences[bankHolidaysKey] ?: false,
             bridgeFreeDays = (preferences[bridgeFreeDaysKey] ?: 4).coerceIn(4, 8),
@@ -106,6 +115,17 @@ class SettingsRepository(context: Context) {
 
     suspend fun setOutsideDayLimit(days: Int) {
         dataStore.edit { it[outsideLimitKey] = days.coerceIn(1, 366) }
+    }
+
+    suspend fun setOutsideQuota(quota: OutsideQuota) {
+        dataStore.edit { it[outsideQuotaKey] = quota.name }
+    }
+
+    suspend fun setCarryoverDeadline(month: Int, day: Int) {
+        dataStore.edit { prefs ->
+            prefs[carryoverUntilMonthKey] = month.coerceIn(1, 12)
+            prefs[carryoverUntilDayKey] = day.coerceIn(1, 31)
+        }
     }
 
     suspend fun setSchoolInLuxembourg(enabled: Boolean) {

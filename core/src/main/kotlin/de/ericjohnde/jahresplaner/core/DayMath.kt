@@ -20,6 +20,13 @@ enum class WorkPlace(val label: String) {
     THIRD("Drittstaat"),
 }
 
+enum class OutsideQuota(val label: String, val percent: Int?) {
+    TAX_34("34 Tage", null),
+    PCT_25("25 %", 25),
+    PCT_50("50 %", 50),
+    PCT_80("80 %", 80),
+}
+
 enum class DisplayKind {
     BUERO,
     WOCHENENDE,
@@ -50,6 +57,9 @@ data class CalendarSettings(
     val purchaseDays: Int = 1,
     val homeOfficeWeekdays: Set<DayOfWeek> = emptySet(),
     val homeOfficeExcluded: Set<LocalDate> = emptySet(),
+    val outsideQuota: OutsideQuota = OutsideQuota.TAX_34,
+    val carryoverUntilMonth: Int = 3,
+    val carryoverUntilDay: Int = 31,
 ) {
     val schoolRegion: String
         get() = if (schoolInLuxembourg) "LU" else state.name
@@ -87,6 +97,7 @@ data class ResolvedDay(
     val presetHomeOffice: Boolean = false,
     val homeOfficeRule: Boolean = false,
     val homeOfficeExcluded: Boolean = false,
+    val weekendWork: Boolean = false,
 )
 
 data class YearBalances(
@@ -94,6 +105,7 @@ data class YearBalances(
     val vacationCarryover: Double,
     val vacationTaken: Double,
     val vacationPlanned: Double,
+    val replacementDays: Double,
     val ausgleichOwed: Double,
     val ausgleichTaken: Int,
     val ausgleichPlanned: Int,
@@ -108,12 +120,16 @@ data class YearBalances(
     val purchaseDays: Int,
     val purchaseTaken: Int,
     val purchasePlanned: Int,
+    val carryoverDeadline: LocalDate,
+    val carryoverExpired: Double,
+    val carryoverUnplanned: Double,
 ) {
     val vacationRemaining: Double
-        get() = vacationEntitlement + vacationCarryover - vacationTaken - vacationPlanned
+        get() = vacationEntitlement + vacationCarryover - carryoverExpired + replacementDays -
+            vacationTaken - vacationPlanned
 
     val ausgleichOpen: Double
-        get() = ausgleichOwed - ausgleichTaken - ausgleichPlanned
+        get() = 0.0
 
     val germanyDays: Int
         get() = germanyTaken + germanyPlanned
@@ -161,6 +177,32 @@ object DayMath {
     fun scaleByWorkdays(days: Double, partTimeOff: Set<DayOfWeek>): Double {
         val tenths = kotlin.math.round(days * 10.0).toInt()
         return tenths * weeklyWorkdays(partTimeOff) / 50.0
+    }
+
+    fun carryoverDeadline(year: Int, settings: CalendarSettings): LocalDate {
+        val month = settings.carryoverUntilMonth.coerceIn(1, 12)
+        val maxDay = YearMonth.of(year, month).lengthOfMonth()
+        val day = settings.carryoverUntilDay.coerceIn(1, maxDay)
+        return LocalDate.of(year, month, day)
+    }
+
+    fun contractedWorkdays(
+        year: Int,
+        settings: CalendarSettings,
+        extraClosures: Set<LocalDate> = emptySet(),
+    ): Int = resolveYear(year, emptyList(), settings, extraClosures).values.count { day ->
+        day.contractWorkday &&
+            day.luxembourgHoliday == null &&
+            day.bankHoliday?.afternoonOnly != false
+    }
+
+    fun outsideDayLimit(
+        year: Int,
+        settings: CalendarSettings,
+        extraClosures: Set<LocalDate> = emptySet(),
+    ): Int {
+        val percent = settings.outsideQuota.percent ?: return 34
+        return contractedWorkdays(year, settings, extraClosures) * percent / 100
     }
 
     fun formatDays(value: Double): String {
@@ -255,8 +297,13 @@ object DayMath {
         val alreadyFree = !contractWorkday || lu != null || fullBankDay || purchased
         val place = effectivePlace(effectiveMark)
         val outside = outsidePlace(effectiveMark, place)
-        val halfDay = mark?.type == DayEntryType.URLAUB && mark.halfDay
+        val halfDay = (mark?.type == DayEntryType.URLAUB || mark?.type == DayEntryType.AUSGLEICH) &&
+            mark.halfDay
         val consumesFlex = entry == DayEntryType.GLEITTAG && !alreadyFree
+        val weekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+        val tracksPlace = entry == DayEntryType.HOMEOFFICE || entry == DayEntryType.DIENSTREISE
+        val weekendWork = weekend && tracksPlace &&
+            (effectiveMark?.minutes == null || effectiveMark.minutes >= OUTSIDE_MINUTE_THRESHOLD)
         return ResolvedDay(
             date = date,
             entry = entry,
@@ -268,8 +315,9 @@ object DayMath {
             purchasedVacation = purchased,
             display = display,
             contractWorkday = contractWorkday,
-            consumesVacation = entry == DayEntryType.URLAUB && !alreadyFree,
-            consumesAusgleich = entry == DayEntryType.AUSGLEICH && !alreadyFree,
+            consumesVacation = (entry == DayEntryType.URLAUB || entry == DayEntryType.AUSGLEICH) &&
+                !alreadyFree,
+            consumesAusgleich = false,
             outsidePlace = outside,
             schoolClosed = SchoolCalendar.isClosed(settings.schoolRegion, date, extraClosures),
             customSchoolClosure = date in extraClosures,
@@ -278,6 +326,7 @@ object DayMath {
             presetHomeOffice = preset,
             homeOfficeRule = homeOfficeRule,
             homeOfficeExcluded = homeOfficeExcluded && mark == null,
+            weekendWork = weekendWork,
         )
     }
 
@@ -291,16 +340,18 @@ object DayMath {
         val days = resolveYear(year, marks, settings, extraClosures, today)
         var vacationTakenHalves = 0
         var vacationPlannedHalves = 0
-        var ausgleichTaken = 0
-        var ausgleichPlanned = 0
+        var leaveByDeadlineHalves = 0
         var germanyTaken = 0
         var germanyPlanned = 0
         var thirdTaken = 0
         var thirdPlanned = 0
         var flexDays = 0
         var flexHoursUsed = 0
+        var saturdayFlexCredit = 0
         var purchaseTaken = 0
         var purchasePlanned = 0
+        var sundayRest = 0
+        val deadline = carryoverDeadline(year, settings)
         for (day in days.values) {
             val planned = day.date > today
             if (day.purchasedVacation) {
@@ -309,9 +360,7 @@ object DayMath {
             if (day.consumesVacation) {
                 val halves = if (day.halfDay) 1 else 2
                 if (planned) vacationPlannedHalves += halves else vacationTakenHalves += halves
-            }
-            if (day.consumesAusgleich) {
-                if (planned) ausgleichPlanned++ else ausgleichTaken++
+                if (!day.date.isAfter(deadline)) leaveByDeadlineHalves += halves
             }
             when (day.outsidePlace) {
                 WorkPlace.GERMANY -> if (planned) germanyPlanned++ else germanyTaken++
@@ -322,30 +371,48 @@ object DayMath {
                 flexDays++
                 flexHoursUsed += day.consumesFlexHours
             }
+            if (day.weekendWork && day.date.dayOfWeek == DayOfWeek.SATURDAY) {
+                saturdayFlexCredit += settings.flexHoursPerDay / 4
+            }
+            if (day.weekendWork &&
+                day.date.dayOfWeek == DayOfWeek.SUNDAY &&
+                day.luxembourgHoliday == null
+            ) {
+                sundayRest++
+            }
         }
         val weekendHolidays = days.values.count { day ->
             day.luxembourgHoliday != null &&
                 (day.date.dayOfWeek == DayOfWeek.SATURDAY || day.date.dayOfWeek == DayOfWeek.SUNDAY)
         }
+        val replacement = scaleByWorkdays(weekendHolidays.toDouble(), settings.partTimeOff) + sundayRest
+        val leaveByDeadline = leaveByDeadlineHalves / 2.0
+        val carryoverUnplanned = (settings.vacationCarryover - leaveByDeadline).coerceAtLeast(0.0)
+        val carryoverExpired = if (today.isAfter(deadline)) carryoverUnplanned else 0.0
+        val limit = outsideDayLimit(year, settings, extraClosures)
         return YearBalances(
             vacationEntitlement = scaleByWorkdays(settings.vacationEntitlement, settings.partTimeOff),
             vacationCarryover = settings.vacationCarryover,
             vacationTaken = vacationTakenHalves / 2.0,
             vacationPlanned = vacationPlannedHalves / 2.0,
-            ausgleichOwed = scaleByWorkdays(weekendHolidays.toDouble(), settings.partTimeOff),
-            ausgleichTaken = ausgleichTaken,
-            ausgleichPlanned = ausgleichPlanned,
+            replacementDays = replacement,
+            ausgleichOwed = replacement,
+            ausgleichTaken = 0,
+            ausgleichPlanned = 0,
             germanyTaken = germanyTaken,
             germanyPlanned = germanyPlanned,
             thirdTaken = thirdTaken,
             thirdPlanned = thirdPlanned,
-            outsideDayLimit = settings.outsideDayLimit,
-            outsideWarningAt = settings.outsideWarningAt,
-            flexHoursRemaining = settings.flexHours - flexHoursUsed,
+            outsideDayLimit = limit,
+            outsideWarningAt = (limit - 4).coerceAtLeast(0),
+            flexHoursRemaining = settings.flexHours - flexHoursUsed + saturdayFlexCredit,
             flexDays = flexDays,
             purchaseDays = if (settings.purchaseStart == null) 0 else settings.purchaseDays.coerceIn(1, 20),
             purchaseTaken = purchaseTaken,
             purchasePlanned = purchasePlanned,
+            carryoverDeadline = deadline,
+            carryoverExpired = carryoverExpired,
+            carryoverUnplanned = carryoverUnplanned,
         )
     }
 
@@ -432,24 +499,26 @@ object DayMath {
             lines += "Am Arbeitsort Luxemburg ist das ein Arbeitstag."
         }
         when (day.entry) {
-            DayEntryType.URLAUB ->
+            DayEntryType.URLAUB,
+            DayEntryType.AUSGLEICH,
+            ->
                 lines += when {
                     day.halfDay && day.consumesVacation -> "Zählt als halber Urlaubstag."
                     day.halfDay -> "Halber Urlaubstag. Mindert den Urlaub nicht, weil der Tag ohnehin frei ist."
                     day.consumesVacation -> "Zählt als Urlaubstag."
                     else -> "Mindert den Urlaub nicht, weil der Tag ohnehin frei ist."
                 }
-            DayEntryType.AUSGLEICH ->
-                lines += if (day.consumesAusgleich) {
-                    "Zählt als genommener Ausgleichstag."
-                } else {
-                    "Mindert das Ausgleichskonto nicht, weil der Tag ohnehin frei ist."
-                }
             DayEntryType.HOMEOFFICE,
             DayEntryType.DIENSTREISE,
             -> {
                 if (day.presetHomeOffice) {
                     lines += "Vorbelegt als Homeoffice, weil dieser Wochentag ab heute so eingestellt ist."
+                }
+                if (day.weekendWork && day.date.dayOfWeek == DayOfWeek.SUNDAY) {
+                    lines += "Sonntagsarbeit. Nach luxemburgischem Recht entsteht ein Ausgleichsruhetag, er fließt in den Resturlaub."
+                }
+                if (day.weekendWork && day.date.dayOfWeek == DayOfWeek.SATURDAY) {
+                    lines += "Samstagsarbeit. Nach Bankentarif zählen die Stunden mit Faktor 1,25. Ein Viertel Tag geht als Guthaben auf das Gleitzeitkonto."
                 }
                 lines += outsideExplanation(day)
             }
@@ -588,8 +657,9 @@ object DayMath {
     }
 
     private fun DayEntryType.toDisplay(): DisplayKind = when (this) {
-        DayEntryType.URLAUB -> DisplayKind.URLAUB
-        DayEntryType.AUSGLEICH -> DisplayKind.AUSGLEICH
+        DayEntryType.URLAUB,
+        DayEntryType.AUSGLEICH,
+        -> DisplayKind.URLAUB
         DayEntryType.HOMEOFFICE -> DisplayKind.HOMEOFFICE
         DayEntryType.DIENSTREISE -> DisplayKind.DIENSTREISE
         DayEntryType.GLEITTAG -> DisplayKind.GLEITTAG

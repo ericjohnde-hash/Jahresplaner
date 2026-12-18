@@ -73,9 +73,10 @@ fun DaySheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                DayEntryType.entries.forEach { type ->
+                DayEntryType.entries.filter { it != DayEntryType.AUSGLEICH }.forEach { type ->
                     FilterChip(
-                        selected = day.entry == type,
+                        selected = day.entry == type ||
+                            (type == DayEntryType.URLAUB && day.entry == DayEntryType.AUSGLEICH),
                         onClick = {
                             if (day.entry == type) {
                                 if (type == DayEntryType.HOMEOFFICE && day.homeOfficeRule) {
@@ -97,7 +98,7 @@ fun DaySheet(
                     )
                 }
             }
-            if (day.entry == DayEntryType.URLAUB) {
+            if (day.entry == DayEntryType.URLAUB || day.entry == DayEntryType.AUSGLEICH) {
                 Text("Umfang", style = MaterialTheme.typography.titleSmall)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

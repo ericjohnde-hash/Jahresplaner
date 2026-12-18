@@ -10,6 +10,7 @@ import de.ericjohnde.jahresplaner.core.DayEntryType
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
 import de.ericjohnde.jahresplaner.core.MarkedDay
+import de.ericjohnde.jahresplaner.core.OutsideQuota
 import de.ericjohnde.jahresplaner.core.ResolvedDay
 import de.ericjohnde.jahresplaner.core.WorkPlace
 import de.ericjohnde.jahresplaner.core.YearBalances
@@ -122,7 +123,7 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
                     type = type.name,
                     place = if (tracksPlace) (place ?: WorkPlace.GERMANY).name else null,
                     minutes = if (tracksPlace) minutes else null,
-                    halfDay = type == DayEntryType.URLAUB && halfDay,
+                    halfDay = (type == DayEntryType.URLAUB || type == DayEntryType.AUSGLEICH) && halfDay,
                 ),
             )
         }
@@ -179,6 +180,14 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setOutsideDayLimit(days: Int) {
         viewModelScope.launch { settingsRepository.setOutsideDayLimit(days) }
+    }
+
+    fun setOutsideQuota(quota: OutsideQuota) {
+        viewModelScope.launch { settingsRepository.setOutsideQuota(quota) }
+    }
+
+    fun setCarryoverDeadline(month: Int, day: Int) {
+        viewModelScope.launch { settingsRepository.setCarryoverDeadline(month, day) }
     }
 
     fun setSchoolInLuxembourg(enabled: Boolean) {

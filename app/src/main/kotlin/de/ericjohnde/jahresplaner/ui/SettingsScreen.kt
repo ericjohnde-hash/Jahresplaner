@@ -45,9 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
+import de.ericjohnde.jahresplaner.core.OutsideQuota
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -64,13 +66,14 @@ fun SettingsScreen(
     onCarryover: (Double) -> Unit,
     onFlexHours: (Int) -> Unit,
     onFlexHoursPerDay: (Int) -> Unit,
-    onOutsideLimit: (Int) -> Unit,
     onSchoolInLuxembourg: (Boolean) -> Unit,
     onBankHolidays: (Boolean) -> Unit,
     onBridgeFreeDays: (Int) -> Unit,
     onPurchaseStart: (LocalDate?) -> Unit,
     onPurchaseDays: (Int) -> Unit,
     onHomeOfficeWeekdays: (Set<DayOfWeek>) -> Unit,
+    onOutsideQuota: (OutsideQuota) -> Unit,
+    onCarryoverDeadline: (Int, Int) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -145,7 +148,7 @@ fun SettingsScreen(
                 }
             }
             Text(
-                "Ersatztage sind die luxemburgischen Feiertage auf Samstag oder Sonntag. Die App zählt sie und kürzt sie mit demselben Teilzeitanteil. Ein Feiertag auf einem zusätzlichen freien Wochentag mindert den Urlaub nicht und legt keinen weiteren Ersatztag an. Genommene Ersatztage trägst du an einem Arbeitstag als Ausgleich ein.",
+                "Ersatztage sind die luxemburgischen Feiertage auf Samstag oder Sonntag. Sie fließen in denselben Resturlaub wie Urlaub und Ruhetage. Die App kürzt sie mit dem Teilzeitanteil. Ein Feiertag auf einem zusätzlichen freien Wochentag legt keinen weiteren Tag an. Sonntagsarbeit legt einen Ruhetag in dasselbe Konto. Samstagsarbeit legt ein Viertel Tag auf das Gleitzeitkonto, Faktor 1,25 nach Bankentarif.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text("Homeoffice ab heute", style = MaterialTheme.typography.titleMedium)
@@ -205,6 +208,16 @@ fun SettingsScreen(
                 value = state.settings.vacationCarryover,
                 onValue = onCarryover,
             )
+            CarryoverDeadlineField(
+                year = state.year,
+                month = state.settings.carryoverUntilMonth,
+                day = state.settings.carryoverUntilDay,
+                onSelect = onCarryoverDeadline,
+            )
+            Text(
+                "Nicht genommener Übertrag verfällt nach diesem Tag. Voreingestellt ist der 31. März, Art. L. 233-10 Code du travail.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             val workdays = DayMath.weeklyWorkdays(state.settings.partTimeOff)
             val effectiveLeave = DayMath.scaleByWorkdays(state.settings.vacationEntitlement, state.settings.partTimeOff)
             Text(
@@ -239,13 +252,30 @@ fun SettingsScreen(
                 )
             }
             Text("Tage außerhalb Luxemburgs", style = MaterialTheme.typography.titleMedium)
-            NumberField(
-                label = "Grenze",
-                value = state.settings.outsideDayLimit,
-                onValue = onOutsideLimit,
-            )
             Text(
-                "Voreingestellt sind 34 Tage. Ab vier Tagen davor färbt sich der Zähler.",
+                "25 % bleibt unter der allgemeinen EU-Schwelle, die Rente bleibt in Luxemburg. 50 % nutzt das Rahmenabkommen, der Arbeitgeber braucht eine A1. 80 % liegt darüber, nur mit Sondervereinbarung bleibt die luxemburgische Versicherung. 34 Tage ist die steuerliche Grenze im DBA. Die Prozentwerte rechnen sich aus den vertraglichen Arbeitstagen des Jahres, Teilzeit geht in denselben Nenner.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutsideQuota.entries.forEach { quota ->
+                    FilterChip(
+                        selected = state.settings.outsideQuota == quota,
+                        onClick = { onOutsideQuota(quota) },
+                        label = { Text(quota.label) },
+                    )
+                }
+            }
+            val outsideLimit = DayMath.outsideDayLimit(state.year, state.settings)
+            val workdaysInYear = DayMath.contractedWorkdays(state.year, state.settings)
+            Text(
+                if (state.settings.outsideQuota == OutsideQuota.TAX_34) {
+                    "Grenze $outsideLimit Tage, unabhängig vom Teilzeitgrad."
+                } else {
+                    "Bei $workdaysInYear vertraglichen Arbeitstagen sind das $outsideLimit Tage."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
             Text("Gleitzeit ${state.year}", style = MaterialTheme.typography.titleMedium)
@@ -369,6 +399,67 @@ private fun PurchaseDateField(selected: LocalDate?, onSelect: (LocalDate?) -> Un
                     onClick = {
                         pickerState.selectedDateMillis?.let { millis ->
                             onSelect(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                        }
+                        open = false
+                    },
+                ) { Text("Übernehmen") }
+            },
+            dismissButton = {
+                TextButton(onClick = { open = false }) { Text("Abbrechen") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CarryoverDeadlineField(
+    year: Int,
+    month: Int,
+    day: Int,
+    onSelect: (Int, Int) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val formatter = remember { DateTimeFormatter.ofPattern("d. MMMM", Locale.GERMAN) }
+    val safeMonth = month.coerceIn(1, 12)
+    val shown = LocalDate.of(
+        year,
+        safeMonth,
+        day.coerceIn(1, YearMonth.of(year, safeMonth).lengthOfMonth()),
+    )
+    Box {
+        OutlinedTextField(
+            value = shown.format(formatter),
+            onValueChange = {},
+            readOnly = true,
+            enabled = false,
+            label = { Text("Übertrag bis") },
+            colors = OutlinedTextFieldDefaults.colors(
+                disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                disabledBorderColor = MaterialTheme.colorScheme.outline,
+                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable { open = true },
+        )
+    }
+    if (open) {
+        val initial = shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val date = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                            onSelect(date.monthValue, date.dayOfMonth)
                         }
                         open = false
                     },

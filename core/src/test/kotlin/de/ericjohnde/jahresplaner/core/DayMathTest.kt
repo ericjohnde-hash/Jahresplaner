@@ -43,7 +43,7 @@ class DayMathTest {
         val balances = DayMath.balances(2027, marks, settings(), today)
         assertDays(1.0, balances.vacationPlanned)
         assertDays(0.0, balances.vacationTaken)
-        assertDays(27.0, balances.vacationRemaining)
+        assertDays(32.0, balances.vacationRemaining)
 
         val past = DayMath.balances(2026, marks, settings(), today)
         assertDays(1.0, past.vacationTaken)
@@ -125,7 +125,8 @@ class DayMathTest {
     fun compensatoryDaysFollowContractFreeLuxembourgHolidays() {
         val balances = DayMath.balances(2027, emptyList(), settings(), today)
         assertDays(5.0, balances.ausgleichOwed)
-        assertDays(5.0, balances.ausgleichOpen)
+        assertDays(5.0, balances.replacementDays)
+        assertDays(33.0, balances.vacationRemaining)
 
         val taken = DayMath.balances(
             2027,
@@ -136,8 +137,8 @@ class DayMathTest {
             settings(),
             today,
         )
-        assertEquals(1, taken.ausgleichPlanned)
-        assertDays(4.0, taken.ausgleichOpen)
+        assertDays(1.0, taken.vacationPlanned)
+        assertDays(32.0, taken.vacationRemaining)
     }
 
     @Test
@@ -401,7 +402,7 @@ class DayMathTest {
         )
         assertDays(0.5, half.vacationPlanned)
         assertDays(0.0, half.vacationTaken)
-        assertDays(27.5, half.vacationRemaining)
+        assertDays(32.5, half.vacationRemaining)
 
         val twoHalves = DayMath.balances(
             2027,
@@ -467,7 +468,7 @@ class DayMathTest {
         assertDays(0.8, DayMath.workdayShare(mondayOff.partTimeOff))
         assertDays(28.4, balances.vacationEntitlement)
         assertDays(4.0, balances.ausgleichOwed)
-        assertDays(28.4, balances.vacationRemaining)
+        assertDays(32.4, balances.vacationRemaining)
     }
 
     @Test
@@ -528,6 +529,84 @@ class DayMathTest {
 
         val bridges = DayMath.bridges(days.values, today)
         assertTrue(bridges.isNotEmpty())
+    }
+
+    @Test
+    fun outsideQuotaUsesContractWorkdaysAndPartTime() {
+        val full = settings().copy(outsideQuota = OutsideQuota.PCT_25, vacationCarryover = 0.0)
+        val part = settings(off = weekdaysOff + DayOfWeek.MONDAY)
+            .copy(outsideQuota = OutsideQuota.PCT_25, vacationCarryover = 0.0)
+        val fullDays = DayMath.contractedWorkdays(2027, full)
+        val partDays = DayMath.contractedWorkdays(2027, part)
+        assertTrue(fullDays > partDays)
+        assertEquals(fullDays / 4, DayMath.outsideDayLimit(2027, full))
+        assertEquals(partDays / 4, DayMath.outsideDayLimit(2027, part))
+        assertEquals(34, DayMath.outsideDayLimit(2027, settings().copy(outsideQuota = OutsideQuota.TAX_34)))
+        val fifty = DayMath.outsideDayLimit(2027, settings().copy(outsideQuota = OutsideQuota.PCT_50))
+        val eighty = DayMath.outsideDayLimit(2027, settings().copy(outsideQuota = OutsideQuota.PCT_80))
+        assertTrue(eighty > fifty)
+        assertTrue(fifty > DayMath.outsideDayLimit(2027, full))
+        val balances = DayMath.balances(2027, emptyList(), full, today)
+        assertEquals(DayMath.outsideDayLimit(2027, full), balances.outsideDayLimit)
+    }
+
+    @Test
+    fun weekendWorkAddsSundayRestAndSaturdayFlex() {
+        val sunday = LocalDate.of(2027, 5, 16)
+        val saturday = LocalDate.of(2027, 5, 15)
+        val balances = DayMath.balances(
+            2027,
+            listOf(
+                MarkedDay(sunday, DayEntryType.HOMEOFFICE),
+                MarkedDay(saturday, DayEntryType.DIENSTREISE, WorkPlace.GERMANY),
+            ),
+            settings().copy(flexHours = 8, flexHoursPerDay = 8, vacationCarryover = 0.0),
+            today,
+        )
+        assertEquals(2, balances.germanyPlanned)
+        assertDays(6.0, balances.replacementDays)
+        assertEquals(10, balances.flexHoursRemaining)
+        val sundayDay = DayMath.resolveYear(
+            2027,
+            listOf(MarkedDay(sunday, DayEntryType.HOMEOFFICE)),
+            settings(),
+            today = today,
+        ).getValue(sunday)
+        assertTrue(sundayDay.weekendWork)
+        assertTrue(sundayDay.explanations().any { it.contains("Sonntagsarbeit") })
+    }
+
+    @Test
+    fun carryoverExpiresAfterTheDeadlineUnlessPlannedBefore() {
+        val early = LocalDate.of(2027, 3, 15)
+        val late = LocalDate.of(2027, 4, 6)
+        val unused = DayMath.balances(
+            2027,
+            emptyList(),
+            settings(carryover = 2.0),
+            LocalDate.of(2027, 4, 1),
+        )
+        assertDays(2.0, unused.carryoverExpired)
+        assertDays(2.0, unused.carryoverUnplanned)
+        assertDays(31.0, unused.vacationRemaining)
+
+        val planned = DayMath.balances(
+            2027,
+            listOf(MarkedDay(early, DayEntryType.URLAUB), MarkedDay(early.plusDays(1), DayEntryType.URLAUB)),
+            settings(carryover = 2.0),
+            LocalDate.of(2027, 2, 1),
+        )
+        assertDays(0.0, planned.carryoverUnplanned)
+        assertDays(0.0, planned.carryoverExpired)
+
+        val tooLate = DayMath.balances(
+            2027,
+            listOf(MarkedDay(late, DayEntryType.URLAUB), MarkedDay(late.plusDays(1), DayEntryType.URLAUB)),
+            settings(carryover = 2.0),
+            LocalDate.of(2027, 2, 1),
+        )
+        assertDays(2.0, tooLate.carryoverUnplanned)
+        assertDays(0.0, tooLate.carryoverExpired)
     }
 
     private fun assertDays(expected: Double, actual: Double) {
