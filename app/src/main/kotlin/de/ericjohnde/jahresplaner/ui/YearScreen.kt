@@ -65,6 +65,7 @@ fun YearRoute(
     viewModel: YearViewModel,
     onOpenSettings: () -> Unit,
     onOpenBridges: () -> Unit,
+    onOpenJournal: () -> Unit,
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
     YearScreen(
@@ -75,6 +76,7 @@ fun YearRoute(
         onSelect = viewModel::select,
         onOpenSettings = onOpenSettings,
         onOpenBridges = onOpenBridges,
+        onOpenJournal = onOpenJournal,
         onSaveEntry = viewModel::saveEntry,
         onClearEntry = viewModel::clearEntry,
         onExcludeHomeOffice = viewModel::excludeHomeOffice,
@@ -92,6 +94,7 @@ fun YearScreen(
     onSelect: (LocalDate?) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenBridges: () -> Unit,
+    onOpenJournal: () -> Unit,
     onSaveEntry: (LocalDate, de.ericjohnde.jahresplaner.core.DayEntryType, de.ericjohnde.jahresplaner.core.WorkPlace?, Int?, Boolean) -> Unit,
     onClearEntry: (LocalDate) -> Unit,
     onExcludeHomeOffice: (LocalDate) -> Unit,
@@ -133,7 +136,7 @@ fun YearScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            BalanceCard(state, onOpenBridges)
+            BalanceCard(state, onOpenBridges, onOpenJournal)
             MonthPager(
                 state = state,
                 palette = palette,
@@ -191,7 +194,7 @@ private fun Stepper(
 }
 
 @Composable
-private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
+private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit, onOpenJournal: () -> Unit) {
     val balances = state.balances
     val vacationColor = if (balances.vacationRemaining < 0) {
         MaterialTheme.colorScheme.secondary
@@ -250,6 +253,7 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
                         append(" · Journal ${overtime.germanyDays} DE")
                     },
                     style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickable(onClick = onOpenJournal),
                 )
             }
             Text(
@@ -288,8 +292,13 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit) {
                     color = MaterialTheme.colorScheme.secondary,
                 )
             }
-            androidx.compose.material3.TextButton(onClick = onOpenBridges) {
-                Text("Brückentage")
+            Row {
+                androidx.compose.material3.TextButton(onClick = onOpenJournal) {
+                    Text("Zeiten")
+                }
+                androidx.compose.material3.TextButton(onClick = onOpenBridges) {
+                    Text("Brückentage")
+                }
             }
         }
     }

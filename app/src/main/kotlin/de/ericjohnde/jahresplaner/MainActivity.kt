@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.ericjohnde.jahresplaner.core.MojouHtmlParser
 import de.ericjohnde.jahresplaner.ui.BridgesScreen
+import de.ericjohnde.jahresplaner.ui.JournalScreen
 import de.ericjohnde.jahresplaner.ui.SettingsScreen
 import de.ericjohnde.jahresplaner.ui.YearRoute
 import de.ericjohnde.jahresplaner.ui.YearViewModel
@@ -77,6 +78,7 @@ class MainActivity : ComponentActivity() {
                                     ),
                                 )
                             },
+                            onOpenJournal = { page = "journal" },
                             onDismissImportMessage = viewModel::clearImportMessage,
                         )
                     }
@@ -91,10 +93,22 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                    "journal" -> {
+                        BackHandler { page = "year" }
+                        JournalScreen(
+                            state = state,
+                            onBack = { page = "year" },
+                            onOpenDay = { date ->
+                                viewModel.focus(date)
+                                page = "year"
+                            },
+                        )
+                    }
                     else -> YearRoute(
                         viewModel,
                         onOpenSettings = { page = "settings" },
                         onOpenBridges = { page = "bridges" },
+                        onOpenJournal = { page = "journal" },
                     )
                 }
             }

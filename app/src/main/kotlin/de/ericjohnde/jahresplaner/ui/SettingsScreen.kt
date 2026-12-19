@@ -75,6 +75,7 @@ fun SettingsScreen(
     onOutsideQuota: (OutsideQuota) -> Unit,
     onCarryoverDeadline: (Int, Int) -> Unit,
     onImportFile: () -> Unit = {},
+    onOpenJournal: () -> Unit = {},
     onDismissImportMessage: () -> Unit = {},
 ) {
     Scaffold(
@@ -107,6 +108,9 @@ fun SettingsScreen(
             )
             TextButton(onClick = onImportFile) {
                 Text("Journaldatei wählen")
+            }
+            TextButton(onClick = onOpenJournal) {
+                Text("Importierte Zeiten anzeigen")
             }
             state.importMessage?.let { message ->
                 Text(message, style = MaterialTheme.typography.bodySmall)
