@@ -42,6 +42,17 @@ enum class DisplayKind {
     KAUF,
 }
 
+data class MonthDay(val month: Int, val day: Int) : Comparable<MonthDay> {
+    override fun compareTo(other: MonthDay): Int =
+        compareValuesBy(this, other, { it.month }, { it.day })
+
+    fun inYear(year: Int): LocalDate {
+        val safeMonth = month.coerceIn(1, 12)
+        val maxDay = YearMonth.of(year, safeMonth).lengthOfMonth()
+        return LocalDate.of(year, safeMonth, day.coerceIn(1, maxDay))
+    }
+}
+
 data class CalendarSettings(
     val state: GermanState,
     val partTimeOff: Set<DayOfWeek>,
@@ -60,6 +71,8 @@ data class CalendarSettings(
     val outsideQuota: OutsideQuota = OutsideQuota.TAX_34,
     val carryoverUntilMonth: Int = 3,
     val carryoverUntilDay: Int = 31,
+    val overtimePayoutEnabled: Boolean = true,
+    val overtimePayoutDates: List<MonthDay> = DayMath.DEFAULT_OVERTIME_PAYOUT_DATES,
 ) {
     val schoolRegion: String
         get() = if (schoolInLuxembourg) "LU" else state.name
@@ -123,6 +136,8 @@ data class YearBalances(
     val carryoverDeadline: LocalDate,
     val carryoverExpired: Double,
     val carryoverUnplanned: Double,
+    val overtimePayoutDate: LocalDate? = null,
+    val flexHoursUnplanned: Int = 0,
 ) {
     val vacationRemaining: Double
         get() = vacationEntitlement + vacationCarryover - carryoverExpired + replacementDays -
@@ -156,6 +171,57 @@ data class BridgeSuggestion(
 
 object DayMath {
     const val OUTSIDE_MINUTE_THRESHOLD = 30
+
+    val DEFAULT_OVERTIME_PAYOUT_DATES = listOf(
+        MonthDay(1, 1),
+        MonthDay(5, 1),
+        MonthDay(9, 1),
+    )
+
+    fun nextOvertimePayout(today: LocalDate, settings: CalendarSettings): LocalDate? {
+        if (!settings.overtimePayoutEnabled) return null
+        val dates = settings.overtimePayoutDates.distinct().sorted()
+        if (dates.isEmpty()) return null
+        val thisYear = dates.map { it.inYear(today.year) }.filter { !it.isBefore(today) }.minOrNull()
+        return thisYear ?: dates.map { it.inYear(today.year + 1) }.minOrNull()
+    }
+
+    fun lastOvertimePayout(today: LocalDate, settings: CalendarSettings): LocalDate? {
+        if (!settings.overtimePayoutEnabled) return null
+        val dates = settings.overtimePayoutDates.distinct().sorted()
+        if (dates.isEmpty()) return null
+        val thisYear = dates.map { it.inYear(today.year) }.filter { !it.isAfter(today) }.maxOrNull()
+        return thisYear ?: dates.map { it.inYear(today.year - 1) }.maxOrNull()
+    }
+
+    fun overtimePayoutToClear(
+        today: LocalDate,
+        settings: CalendarSettings,
+        lastCleared: LocalDate?,
+    ): LocalDate? {
+        if (!settings.overtimePayoutEnabled) return null
+        val last = lastOvertimePayout(today, settings) ?: return null
+        if (lastCleared == null) return null
+        return if (last > lastCleared) last else null
+    }
+
+    fun parseOvertimePayoutDates(raw: String?): List<MonthDay> {
+        if (raw == null) return DEFAULT_OVERTIME_PAYOUT_DATES
+        if (raw.isBlank()) return emptyList()
+        return raw.split(',')
+            .mapNotNull { token ->
+                val parts = token.trim().split('-')
+                if (parts.size != 2) return@mapNotNull null
+                val month = parts[0].toIntOrNull() ?: return@mapNotNull null
+                val day = parts[1].toIntOrNull() ?: return@mapNotNull null
+                MonthDay(month.coerceIn(1, 12), day.coerceIn(1, 31))
+            }
+            .distinct()
+            .sorted()
+    }
+
+    fun encodeOvertimePayoutDates(dates: List<MonthDay>): String =
+        dates.distinct().sorted().joinToString(",") { "${it.month}-${it.day}" }
 
     fun monthGrid(year: Int, month: Int): List<List<LocalDate?>> {
         val first = LocalDate.of(year, month, 1)
@@ -390,6 +456,17 @@ object DayMath {
         val carryoverUnplanned = (settings.vacationCarryover - leaveByDeadline).coerceAtLeast(0.0)
         val carryoverExpired = if (today.isAfter(deadline)) carryoverUnplanned else 0.0
         val limit = outsideDayLimit(year, settings, extraClosures)
+        val remaining = settings.flexHours - flexHoursUsed + saturdayFlexCredit
+        val payoutDate = nextOvertimePayout(today, settings)
+        val unplanned = if (
+            settings.overtimePayoutEnabled &&
+            payoutDate != null &&
+            today.isBefore(payoutDate)
+        ) {
+            remaining.coerceAtLeast(0)
+        } else {
+            0
+        }
         return YearBalances(
             vacationEntitlement = scaleByWorkdays(settings.vacationEntitlement, settings.partTimeOff),
             vacationCarryover = settings.vacationCarryover,
@@ -405,7 +482,7 @@ object DayMath {
             thirdPlanned = thirdPlanned,
             outsideDayLimit = limit,
             outsideWarningAt = (limit - 4).coerceAtLeast(0),
-            flexHoursRemaining = settings.flexHours - flexHoursUsed + saturdayFlexCredit,
+            flexHoursRemaining = remaining,
             flexDays = flexDays,
             purchaseDays = if (settings.purchaseStart == null) 0 else settings.purchaseDays.coerceIn(1, 20),
             purchaseTaken = purchaseTaken,
@@ -413,6 +490,8 @@ object DayMath {
             carryoverDeadline = deadline,
             carryoverExpired = carryoverExpired,
             carryoverUnplanned = carryoverUnplanned,
+            overtimePayoutDate = payoutDate,
+            flexHoursUnplanned = unplanned,
         )
     }
 

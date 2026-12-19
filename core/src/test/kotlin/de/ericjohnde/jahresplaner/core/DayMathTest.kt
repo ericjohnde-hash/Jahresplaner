@@ -2,6 +2,7 @@ package de.ericjohnde.jahresplaner.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -607,6 +608,68 @@ class DayMathTest {
         )
         assertDays(2.0, tooLate.carryoverUnplanned)
         assertDays(0.0, tooLate.carryoverExpired)
+    }
+
+    @Test
+    fun overtimePayoutDefaultsAreMaySeptemberJanuary() {
+        assertEquals(
+            listOf(MonthDay(1, 1), MonthDay(5, 1), MonthDay(9, 1)),
+            DayMath.DEFAULT_OVERTIME_PAYOUT_DATES,
+        )
+        val next = DayMath.nextOvertimePayout(LocalDate.of(2026, 12, 19), settings())
+        assertEquals(LocalDate.of(2027, 1, 1), next)
+        assertEquals(LocalDate.of(2026, 5, 1), DayMath.nextOvertimePayout(LocalDate.of(2026, 4, 30), settings()))
+        assertEquals(LocalDate.of(2026, 5, 1), DayMath.nextOvertimePayout(LocalDate.of(2026, 5, 1), settings()))
+        assertEquals(LocalDate.of(2026, 9, 1), DayMath.nextOvertimePayout(LocalDate.of(2026, 5, 2), settings()))
+        assertNull(
+            DayMath.nextOvertimePayout(
+                LocalDate.of(2026, 12, 19),
+                settings().copy(overtimePayoutEnabled = false),
+            ),
+        )
+        assertEquals(
+            listOf(MonthDay(1, 1), MonthDay(5, 1), MonthDay(9, 1)),
+            DayMath.parseOvertimePayoutDates(null),
+        )
+        assertTrue(DayMath.parseOvertimePayoutDates("").isEmpty())
+        assertEquals("1-1,5-1,9-1", DayMath.encodeOvertimePayoutDates(DayMath.DEFAULT_OVERTIME_PAYOUT_DATES))
+        assertEquals(LocalDate.of(2026, 9, 1), DayMath.lastOvertimePayout(LocalDate.of(2026, 12, 19), settings()))
+        assertEquals(LocalDate.of(2026, 1, 1), DayMath.lastOvertimePayout(LocalDate.of(2026, 4, 30), settings()))
+        assertEquals(LocalDate.of(2026, 5, 1), DayMath.lastOvertimePayout(LocalDate.of(2026, 5, 1), settings()))
+        assertNull(DayMath.overtimePayoutToClear(LocalDate.of(2026, 12, 19), settings(), null))
+        assertEquals(
+            LocalDate.of(2027, 1, 1),
+            DayMath.overtimePayoutToClear(
+                LocalDate.of(2027, 1, 1),
+                settings(),
+                LocalDate.of(2026, 9, 1),
+            ),
+        )
+        assertNull(
+            DayMath.overtimePayoutToClear(
+                LocalDate.of(2026, 12, 19),
+                settings(),
+                LocalDate.of(2026, 9, 1),
+            ),
+        )
+        val beforePayout = DayMath.balances(
+            2026,
+            emptyList(),
+            settings().copy(flexHours = 16, vacationCarryover = 0.0),
+            LocalDate.of(2026, 12, 19),
+        )
+        assertEquals(16, beforePayout.flexHoursRemaining)
+        assertEquals(16, beforePayout.flexHoursUnplanned)
+        assertEquals(LocalDate.of(2027, 1, 1), beforePayout.overtimePayoutDate)
+        val disabled = DayMath.balances(
+            2026,
+            emptyList(),
+            settings().copy(flexHours = 16, overtimePayoutEnabled = false, vacationCarryover = 0.0),
+            LocalDate.of(2026, 12, 19),
+        )
+        assertEquals(16, disabled.flexHoursRemaining)
+        assertEquals(0, disabled.flexHoursUnplanned)
+        assertNull(disabled.overtimePayoutDate)
     }
 
     private fun assertDays(expected: Double, actual: Double) {

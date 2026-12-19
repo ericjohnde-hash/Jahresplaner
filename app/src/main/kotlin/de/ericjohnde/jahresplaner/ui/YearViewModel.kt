@@ -11,6 +11,7 @@ import de.ericjohnde.jahresplaner.core.DayEntryType
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
 import de.ericjohnde.jahresplaner.core.MarkedDay
+import de.ericjohnde.jahresplaner.core.MonthDay
 import de.ericjohnde.jahresplaner.core.MojouDay
 import de.ericjohnde.jahresplaner.core.MojouHours
 import de.ericjohnde.jahresplaner.core.MojouHtmlParser
@@ -72,6 +73,14 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val closures = schoolClosures.observeAll()
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.preferences.collect {
+                settingsRepository.applyOvertimePayoutClearing(today)
+            }
+        }
+    }
 
     val ui = combine(
         combine(year, month, selected, importFeedback) { y, m, sel, message ->
@@ -205,6 +214,14 @@ class YearViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFlexHoursPerDay(hours: Int) {
         viewModelScope.launch { settingsRepository.setFlexHoursPerDay(hours) }
+    }
+
+    fun setOvertimePayoutEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setOvertimePayoutEnabled(enabled) }
+    }
+
+    fun setOvertimePayoutDates(dates: List<MonthDay>) {
+        viewModelScope.launch { settingsRepository.setOvertimePayoutDates(dates) }
     }
 
     fun setOutsideDayLimit(days: Int) {

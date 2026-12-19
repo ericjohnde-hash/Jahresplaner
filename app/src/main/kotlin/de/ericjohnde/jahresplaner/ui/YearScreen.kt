@@ -260,6 +260,23 @@ private fun BalanceCard(state: YearUiState, onOpenBridges: () -> Unit, onOpenJou
                 text = "Gleitzeit ${balances.flexHoursRemaining} h · Gleittage ${balances.flexDays}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (state.settings.overtimePayoutEnabled) {
+                val nextPayout = balances.overtimePayoutDate
+                if (nextPayout != null) {
+                    Text(
+                        "Nächste Überstundenauszahlung ${nextPayout.format(DateTimeFormatter.ofPattern("d. MMMM", Locale.GERMAN))}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            val payoutDate = balances.overtimePayoutDate
+            if (balances.flexHoursUnplanned > 0 && payoutDate != null) {
+                Text(
+                    "Noch ${balances.flexHoursUnplanned} h Überstunden bis zum ${payoutDate.format(DateTimeFormatter.ofPattern("d. MMM", Locale.GERMAN))} abbauen, sonst werden sie ausgezahlt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
             if (balances.carryoverExpired > 0) {
                 Text(
                     "${DayMath.formatDays(balances.carryoverExpired)} Übertragstage sind am ${balances.carryoverDeadline.format(DateTimeFormatter.ofPattern("d. MMM", Locale.GERMAN))} verfallen.",

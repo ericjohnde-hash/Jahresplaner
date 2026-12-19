@@ -72,6 +72,23 @@ fun JournalScreen(
                         "Deutschlandquote ${state.balances.germanyDays} von ${state.balances.outsideDayLimit} ($quotaPercent %) · Quote ${state.settings.outsideQuota.label}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (state.settings.overtimePayoutEnabled) {
+                        val nextPayout = state.balances.overtimePayoutDate
+                        if (nextPayout != null) {
+                            Text(
+                                "Nächste Überstundenauszahlung ${nextPayout.format(asOfFormat)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    val payoutDate = state.balances.overtimePayoutDate
+                    if (state.balances.flexHoursUnplanned > 0 && payoutDate != null) {
+                        Text(
+                            "Noch ${state.balances.flexHoursUnplanned} h Überstunden bis zum ${payoutDate.format(asOfFormat)} abbauen, sonst werden sie ausgezahlt.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
                     if (overtime != null) {
                         val periodStart = overtime.periodStart
                         val periodEnd = overtime.periodEnd

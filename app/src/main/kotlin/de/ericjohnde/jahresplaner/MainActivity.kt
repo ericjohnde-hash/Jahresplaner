@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
                             onHomeOfficeWeekdays = viewModel::setHomeOfficeWeekdays,
                             onOutsideQuota = viewModel::setOutsideQuota,
                             onCarryoverDeadline = viewModel::setCarryoverDeadline,
+                            onOvertimePayoutEnabled = viewModel::setOvertimePayoutEnabled,
+                            onOvertimePayoutDates = viewModel::setOvertimePayoutDates,
                             onImportFile = {
                                 importPicker.launch(
                                     arrayOf(

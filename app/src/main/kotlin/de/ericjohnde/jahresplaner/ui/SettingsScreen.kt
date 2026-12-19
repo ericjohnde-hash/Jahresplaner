@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
+import de.ericjohnde.jahresplaner.core.MonthDay
 import de.ericjohnde.jahresplaner.core.OutsideQuota
 import java.time.DayOfWeek
 import java.time.Instant
@@ -74,6 +75,8 @@ fun SettingsScreen(
     onHomeOfficeWeekdays: (Set<DayOfWeek>) -> Unit,
     onOutsideQuota: (OutsideQuota) -> Unit,
     onCarryoverDeadline: (Int, Int) -> Unit,
+    onOvertimePayoutEnabled: (Boolean) -> Unit = {},
+    onOvertimePayoutDates: (List<MonthDay>) -> Unit = {},
     onImportFile: () -> Unit = {},
     onOpenJournal: () -> Unit = {},
     onDismissImportMessage: () -> Unit = {},
@@ -309,6 +312,33 @@ fun SettingsScreen(
                 value = state.settings.flexHoursPerDay,
                 onValue = onFlexHoursPerDay,
             )
+            Text("Überstundenauszahlung", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "An den gewählten Tagen wird das Überstundenkonto ausgezahlt und das Gleitzeitkonto geleert. Voreingestellt sind der 1. Mai, der 1. September und der 1. Januar. Wenn dein Vertrag keine Auszahlung kennt, stellst du die Option aus.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = !state.settings.overtimePayoutEnabled,
+                    onClick = { onOvertimePayoutEnabled(false) },
+                    label = { Text("Aus") },
+                )
+                FilterChip(
+                    selected = state.settings.overtimePayoutEnabled,
+                    onClick = { onOvertimePayoutEnabled(true) },
+                    label = { Text("An") },
+                )
+            }
+            if (state.settings.overtimePayoutEnabled) {
+                OvertimePayoutDatesField(
+                    year = state.year,
+                    dates = state.settings.overtimePayoutDates,
+                    onDates = onOvertimePayoutDates,
+                )
+            }
             Text(
                 "Gemeindliche Feiertage fehlen hier, etwa Mariä Himmelfahrt in Teilen Bayerns. Die trägst du selbst als Gleittag ein.",
                 style = MaterialTheme.typography.bodySmall,
@@ -419,6 +449,70 @@ private fun PurchaseDateField(selected: LocalDate?, onSelect: (LocalDate?) -> Un
                     onClick = {
                         pickerState.selectedDateMillis?.let { millis ->
                             onSelect(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                        }
+                        open = false
+                    },
+                ) { Text("Übernehmen") }
+            },
+            dismissButton = {
+                TextButton(onClick = { open = false }) { Text("Abbrechen") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun OvertimePayoutDatesField(
+    year: Int,
+    dates: List<MonthDay>,
+    onDates: (List<MonthDay>) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val formatter = remember { DateTimeFormatter.ofPattern("d. MMMM", Locale.GERMAN) }
+    val sorted = dates.distinct().sorted()
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        sorted.forEach { date ->
+            FilterChip(
+                selected = true,
+                onClick = { onDates(sorted.filter { it != date }) },
+                label = { Text(date.inYear(year).format(formatter)) },
+            )
+        }
+        FilterChip(
+            selected = false,
+            onClick = { open = true },
+            label = { Text("Termin hinzufügen") },
+        )
+    }
+    if (sorted.isEmpty()) {
+        Text(
+            "Kein Auszahlungstermin. Füge einen hinzu oder stell die Option aus.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    } else {
+        Text(
+            "Tippe einen Termin, um ihn zu entfernen.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (open) {
+        val initial = LocalDate.of(year, 5, 1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                            val added = MonthDay(picked.monthValue, picked.dayOfMonth)
+                            onDates((sorted + added).distinct().sorted())
                         }
                         open = false
                     },

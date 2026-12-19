@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import de.ericjohnde.jahresplaner.core.CalendarSettings
+import de.ericjohnde.jahresplaner.core.DayMath
 import de.ericjohnde.jahresplaner.core.GermanState
+import de.ericjohnde.jahresplaner.core.MonthDay
 import de.ericjohnde.jahresplaner.core.OutsideQuota
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -34,6 +36,9 @@ class SettingsRepository(context: Context) {
     private val homeOfficeWeekdaysKey = stringPreferencesKey("home_office_weekdays")
     private val homeOfficeExcludedKey = stringSetPreferencesKey("home_office_excluded")
     private val flexHoursPerDayKey = intPreferencesKey("flex_hours_per_day")
+    private val overtimePayoutEnabledKey = booleanPreferencesKey("overtime_payout_enabled")
+    private val overtimePayoutDatesKey = stringPreferencesKey("overtime_payout_dates")
+    private val overtimePayoutClearedKey = stringPreferencesKey("overtime_payout_cleared")
 
     val preferences: Flow<Preferences> = dataStore.data
 
@@ -78,6 +83,8 @@ class SettingsRepository(context: Context) {
                 .orEmpty()
                 .mapNotNull { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() }
                 .toSet(),
+            overtimePayoutEnabled = preferences[overtimePayoutEnabledKey] ?: true,
+            overtimePayoutDates = DayMath.parseOvertimePayoutDates(preferences[overtimePayoutDatesKey]),
         )
     }
 
@@ -111,6 +118,30 @@ class SettingsRepository(context: Context) {
 
     suspend fun setFlexHoursPerDay(hours: Int) {
         dataStore.edit { it[flexHoursPerDayKey] = hours.coerceIn(1, 24) }
+    }
+
+    suspend fun setOvertimePayoutEnabled(enabled: Boolean) {
+        dataStore.edit { it[overtimePayoutEnabledKey] = enabled }
+    }
+
+    suspend fun setOvertimePayoutDates(dates: List<MonthDay>) {
+        dataStore.edit { it[overtimePayoutDatesKey] = DayMath.encodeOvertimePayoutDates(dates) }
+    }
+
+    suspend fun applyOvertimePayoutClearing(today: LocalDate) {
+        dataStore.edit { prefs ->
+            val settings = calendarSettings(prefs, today.year)
+            val last = DayMath.lastOvertimePayout(today, settings) ?: return@edit
+            val cleared = prefs[overtimePayoutClearedKey]
+                ?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() }
+            if (cleared == null) {
+                prefs[overtimePayoutClearedKey] = last.toString()
+                return@edit
+            }
+            val due = DayMath.overtimePayoutToClear(today, settings, cleared) ?: return@edit
+            prefs[intPreferencesKey("flex_hours_${due.year}")] = 0
+            prefs[overtimePayoutClearedKey] = due.toString()
+        }
     }
 
     suspend fun setOutsideDayLimit(days: Int) {
